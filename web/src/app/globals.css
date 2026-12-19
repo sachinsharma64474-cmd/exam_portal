@@ -1,0 +1,68 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 222 47% 11%;
+  }
+  body {
+    @apply bg-slate-50 text-slate-900 antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04";
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+/* subtle fade-up animation */
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-up {
+  animation: fade-up 0.5s ease-out both;
+}
+
+/* ================= Handwritten Notebook theme ================= */
+/* Kalam (SIL OFL) supports Latin + Devanagari — loaded via Google Fonts link in layout */
+.nb-page {
+  font-family: "Kalam", "Noto Sans Devanagari", "Kokila", cursive;
+  background-color: #fdf8ec;
+  background-image:
+    linear-gradient(to right, transparent 0, transparent 44px, rgba(248, 113, 113, 0.55) 44px, rgba(248, 113, 113, 0.55) 46px, transparent 46px),
+    repeating-linear-gradient(to bottom, transparent 0, transparent 31px, rgba(96, 140, 200, 0.28) 31px, rgba(96, 140, 200, 0.28) 32px);
+  border-radius: 0.75rem;
+  padding: 1.5rem 1.25rem 1.5rem 3rem;
+}
+.nb-h {
+  font-family: "Kalam", "Noto Sans Devanagari", cursive;
+  color: #1d4ed8;
+  font-weight: 700;
+}
+.nb-ink {
+  font-family: "Kalam", "Noto Sans Devanagari", cursive;
+  color: #1f2937;
+}
+.nb-red {
+  font-family: "Kalam", "Noto Sans Devanagari", cursive;
+  color: #dc2626;
+}
+.nb-mark {
+  background: linear-gradient(transparent 55%, rgba(253, 224, 71, 0.75) 55%);
+  padding: 0 0.15rem;
+  border-radius: 2px;
+}
+.nb-box {
+  border: 1.5px solid #94a3b8;
+  border-radius: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: #fffbeb;
+}
+/* keep interactive notebook cards readable */
+.nb-page .rounded-xl.border { border-color: #dbe4f0; }
+.nb-page button { font-family: inherit; }

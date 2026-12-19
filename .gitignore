@@ -1,0 +1,23 @@
+# Environment files
+.env
+.env.local
+*.local
+backend/.env
+
+# Dependencies & build output
+node_modules/
+.next/
+out/
+dist/
+build/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Generated/test artifacts
+backend/test_out.pdf
+backend/out/
+*.log
+.DS_Store
+*.tsbuildinfo
