@@ -21,6 +21,8 @@ export default function LiveExamRunner() {
   const [exam, setExam] = useState<any>(null);
   const [questions, setQuestions] = useState<Q[]>([]);
   const [attemptId, setAttemptId] = useState<string | null>(null);
+  const [sessionToken, setSessionToken] = useState("");
+  const [conflict, setConflict] = useState(false);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [current, setCurrent] = useState(0);
   const [visited, setVisited] = useState<Set<number>>(new Set([0]));
@@ -59,8 +61,19 @@ export default function LiveExamRunner() {
         const qs = (td.questions || []) as Q[];
         if (!qs.length) { setError("This exam has no questions yet."); setPhase("done"); return; }
         setQuestions(qs);
-        const att = await apiFetch<{ attempt_id: string; resumed?: boolean }>(`/api/live-exams/${id}/start`, { method: "POST" });
+        // Session token: persisted per exam so refresh keeps the same session.
+        // A second device generates a different token -> backend returns 409.
+        const storedTok = sessionStorage.getItem(`exam-sess-${id}`);
+        const myToken = storedTok || crypto.randomUUID();
+        const pendingTakeover = sessionStorage.getItem(`exam-takeover-${id}`) === "1";
+        if (pendingTakeover) sessionStorage.removeItem(`exam-takeover-${id}`);
+        const att = await apiFetch<{ attempt_id: string; resumed?: boolean; session_token?: string }>(
+          `/api/live-exams/${id}/start${pendingTakeover ? "?takeover=true" : ""}`,
+          { method: "POST", headers: { "X-Session-Token": myToken } });
         setAttemptId(att.attempt_id);
+        const finalToken = att.session_token || myToken;
+        setSessionToken(finalToken);
+        sessionStorage.setItem(`exam-sess-${id}`, finalToken);
         // Restore previously saved answers on resume
         const saved = await apiFetch<any>(`/api/tests/attempts/${att.attempt_id}/answers`).catch(() => null);
         const merged: Record<string, Answer> = Object.fromEntries(qs.map((qq) => [qq.id, { selected_option: null, flagged: false, time_spent_seconds: 0 }]));
@@ -80,7 +93,15 @@ export default function LiveExamRunner() {
           ? new Date(detail.my_attempt.started_at).getTime()
           : Date.now();
         setPhase("running");
-      } catch (e: any) { setError(e.message); setPhase("done"); }
+      } catch (e: any) {
+        if (String(e?.message || e).includes("session is active")) {
+          sessionStorage.setItem(`exam-takeover-${id}`, "1");
+          setError("Another exam session is active on a different device. Reload this page to take over the session.");
+        } else {
+          setError(e.message);
+        }
+        setPhase("done");
+      }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -137,12 +158,15 @@ export default function LiveExamRunner() {
     goTo(current + 1);
   }
 
+  const sessHeaders = (): Record<string, string> => (sessionToken ? { "X-Session-Token": sessionToken } : {});
+
   async function saveProgress() {
     if (!attemptId) return;
     const elapsed = Math.floor((Date.now() - startRef.current) / 1000);
     const per = Math.floor(elapsed / Math.max(questions.length, 1));
     await apiFetch(`/api/tests/attempts/${attemptId}/answers`, {
       method: "POST",
+      headers: sessHeaders(),
       body: JSON.stringify({
         answers: questions.map((qq) => ({
           question_id: qq.id,
@@ -161,7 +185,7 @@ export default function LiveExamRunner() {
     setPhase("submitting");
     await saveProgress();
     try {
-      await apiFetch(`/api/tests/attempts/${attemptId}/submit`, { method: "POST" });
+      await apiFetch(`/api/tests/attempts/${attemptId}/submit`, { method: "POST", headers: sessHeaders() });
       setPhase("done");
     } catch (e: any) { setError(e.message); setPhase("review"); }
   }

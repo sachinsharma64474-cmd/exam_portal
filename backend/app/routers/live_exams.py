@@ -9,7 +9,7 @@ depth) — this router is the primary management surface.
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Header
 from pydantic import BaseModel, Field
 from supabase import Client
 
@@ -358,7 +358,8 @@ def live_exam_detail(test_id: str, supabase: Client = Depends(get_supabase),
 
 @router.post("/api/live-exams/{test_id}/start", status_code=201)
 def start_live_attempt(test_id: str, supabase: Client = Depends(get_supabase),
-                       user_id: str = Depends(rate_limit_user("live_exam_start", 30, 3600))):
+                       user_id: str = Depends(rate_limit_user("live_exam_start", 30, 3600)),
+                       x_session_token: str = Header(default=""), takeover: bool = False):
     """Start (or resume) an attempt — only inside the exam window."""
     if not _valid_uuid(test_id):
         raise HTTPException(404, "Exam not found")
@@ -371,22 +372,33 @@ def start_live_attempt(test_id: str, supabase: Client = Depends(get_supabase),
     if not _exam_window_open(test):
         raise HTTPException(403, "Exam window is not open")
 
+    token = uuid.uuid4().hex
     # Resume existing unfinished attempt
-    existing = supabase.table("test_attempts").select("id,started_at,submitted_at") \
+    existing = supabase.table("test_attempts").select("id,started_at,submitted_at,session_token") \
         .eq("user_id", user_id).eq("test_id", test_id) \
         .is_("submitted_at", "null").order("started_at", desc=True).limit(1).execute()
     if existing.data:
-        return {"attempt_id": existing.data[0]["id"], "resumed": True}
+        att = existing.data[0]
+        if att.get("session_token") and x_session_token and x_session_token != att["session_token"] and not takeover:
+            raise HTTPException(409, "Another exam session is active on a different device. Confirm to take over.")
+        new_tok = x_session_token or att.get("session_token") or token
+        if new_tok != att.get("session_token") or takeover:
+            supabase.table("test_attempts").update({
+                "session_token": new_tok, "session_seen_at": _now().isoformat(),
+            }).eq("id", att["id"]).execute()
+        return {"attempt_id": att["id"], "resumed": True, "session_token": new_tok}
 
     ins = supabase.table("test_attempts").insert({
         "user_id": user_id,
         "test_id": test_id,
         "started_at": _now().isoformat(),
         "admit_card_no": _admit_card_no(test_id, user_id),
+        "session_token": token,
+        "session_seen_at": _now().isoformat(),
     }).execute()
     if not ins.data:
         raise HTTPException(500, "Could not start exam")
-    return {"attempt_id": ins.data[0]["id"], "resumed": False}
+    return {"attempt_id": ins.data[0]["id"], "resumed": False, "session_token": token}
 
 
 # ---------------- admin: timer control (Phase 4) ----------------

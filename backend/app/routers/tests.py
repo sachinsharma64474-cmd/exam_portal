@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Header
 from pydantic import BaseModel, Field
 from supabase import Client
 from app.deps import get_supabase, get_user_id, rate_limit_user
@@ -156,9 +156,18 @@ def get_test(test_id: str, supabase: Client = Depends(get_supabase), user_id: st
     return {"test": test, "questions": qs.data}
 
 
+def _check_session(att: dict, token: str) -> None:
+    """Reject writes from a different exam session (second device/tab that
+    took over without confirmation). Empty token = legacy client, allowed."""
+    stored = att.get("session_token")
+    if stored and token and token != stored:
+        raise HTTPException(409, "Another exam session is active on a different device.")
+
+
 @router.post("/{test_id}/attempts")
 def start_attempt(test_id: str, supabase: Client = Depends(get_supabase),
-                  user_id: str = Depends(rate_limit_user("test_start", 60, 3600))):
+                  user_id: str = Depends(rate_limit_user("test_start", 60, 3600)),
+                  x_session_token: str = Header(default=""), takeover: bool = False):
     test = _get_test(supabase, test_id)
     _require_premium_access(supabase, test, user_id)
     if _exam_mode(test) != "practice" and not _exam_window_open(test):
@@ -171,22 +180,36 @@ def start_attempt(test_id: str, supabase: Client = Depends(get_supabase),
     if existing.data:
         att = existing.data[0]
         if _attempt_state(att, test) == "in_progress":
-            return {"attempt_id": att["id"], "started_at": att["started_at"], "resumed": True}
+            stored_tok = att.get("session_token")
+            if stored_tok and x_session_token and x_session_token != stored_tok and not takeover:
+                raise HTTPException(409, "Another exam session is active on a different device. Confirm to take over.")
+            token = x_session_token or stored_tok or uuid.uuid4().hex
+            if token != stored_tok or takeover:
+                supabase.table("test_attempts").update({
+                    "session_token": token,
+                    "session_seen_at": _now().isoformat(),
+                }).eq("id", att["id"]).execute()
+            return {"attempt_id": att["id"], "started_at": att["started_at"],
+                    "resumed": True, "session_token": token}
         # stale unfinished attempt — close it so a fresh attempt can start
         deadline = _attempt_deadline(att, test)
         supabase.table("test_attempts").update({
             "submitted_at": min(deadline, _now()).isoformat(),
         }).eq("id", att["id"]).is_("submitted_at", "null").execute()
 
+    token = uuid.uuid4().hex
     res = supabase.table("test_attempts").insert({
         "user_id": user_id,
         "test_id": test_id,
         "started_at": _now().isoformat(),
         "admit_card_no": _admit_card_no(test_id, user_id),
+        "session_token": token,
+        "session_seen_at": _now().isoformat(),
     }).execute()
     if not res.data:
         raise HTTPException(500, "Could not start attempt")
-    return {"attempt_id": res.data[0]["id"], "started_at": res.data[0]["started_at"]}
+    return {"attempt_id": res.data[0]["id"], "started_at": res.data[0]["started_at"],
+            "session_token": token}
 
 
 class AnswerIn(BaseModel):
@@ -227,8 +250,10 @@ def _score(supabase, attempt_id, test_id):
 
 @router.post("/attempts/{attempt_id}/answers")
 def save_answers(attempt_id: str, payload: SubmitIn, supabase: Client = Depends(get_supabase),
-                 user_id: str = Depends(rate_limit_user("test_answers", 300, 3600))):
+                 user_id: str = Depends(rate_limit_user("test_answers", 300, 3600)),
+                 x_session_token: str = Header(default="")):
     att = _get_attempt(supabase, attempt_id, user_id)
+    _check_session(att, x_session_token)
     if att.get("submitted_at"):
         raise HTTPException(400, "Attempt already submitted")
 
@@ -263,8 +288,10 @@ def save_answers(attempt_id: str, payload: SubmitIn, supabase: Client = Depends(
 
 @router.post("/attempts/{attempt_id}/submit")
 def submit_attempt(attempt_id: str, supabase: Client = Depends(get_supabase),
-                   user_id: str = Depends(rate_limit_user("test_submit", 30, 3600))):
+                   user_id: str = Depends(rate_limit_user("test_submit", 30, 3600)),
+                   x_session_token: str = Header(default="")):
     att = _get_attempt(supabase, attempt_id, user_id)
+    _check_session(att, x_session_token)
     if att.get("submitted_at"):
         raise HTTPException(400, "Already submitted")
 
