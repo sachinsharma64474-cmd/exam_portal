@@ -53,12 +53,12 @@ export default function LiveExamsPage() {
           const st = STATUS[e.status] || STATUS.upcoming;
           const att = e.my_attempt;
           return (
-            <Card key={e.id} className={e.status === "live" ? "border-green-300" : ""}>
+            <Card key={e.id} className={`animate-fade-up ${e.status === "live" ? "border-green-300" : ""}`}>
               <CardContent className="flex flex-wrap items-center justify-between gap-4 p-5">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="font-bold text-navy-900">{e.title}</h2>
-                    <Badge className={st.cls}>{st.label}</Badge>
+                    <Badge className={st.cls}>{e.status === "live" && <span className="animate-pulse-dot mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-green-500" />}{st.label}</Badge>
                     {e.is_premium && <Badge className="bg-amber-100 text-amber-700">Premium</Badge>}
                   </div>
                   <p className="mt-1 text-xs text-slate-500">

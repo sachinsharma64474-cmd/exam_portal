@@ -23,8 +23,26 @@ export default async function DashboardPage() {
   ]);
 
   const done = (attempts || []).filter((a) => a.submitted_at);
-  const avgScore = done.length ? done.reduce((s, a) => s + (a.score || 0), 0) / done.length : 0;
-  const avgAcc = done.length ? done.reduce((s, a) => s + (a.accuracy || 0), 0) / done.length : 0;
+
+  // Hide scores for live/scheduled exams whose results aren't declared yet
+  // (students must not see government-exam scores early via the dashboard).
+  const testIds = Array.from(new Set(done.map((a) => a.test_id)));
+  const { data: testMeta } = testIds.length
+    ? await supabase.from("mock_tests").select("id,exam_mode,results_declared_at").in("id", testIds)
+    : { data: [] as any[] };
+  const hiddenResult = new Set(
+    (testMeta || [])
+      .filter((t: any) => (t.exam_mode || "practice") !== "practice" && !t.results_declared_at)
+      .map((t: any) => t.id)
+  );
+  const visible = done.map((a) => hiddenResult.has(a.test_id)
+    ? { ...a, score: null, total_marks: null, accuracy: null }
+    : a);
+
+  const avgScore = visible.filter((a) => a.score != null).reduce((s, a) => s + (a.score || 0), 0)
+    / Math.max(visible.filter((a) => a.score != null).length, 1);
+  const avgAcc = visible.filter((a) => a.accuracy != null).reduce((s, a) => s + (a.accuracy || 0), 0)
+    / Math.max(visible.filter((a) => a.accuracy != null).length, 1);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8">
@@ -54,8 +72,8 @@ export default async function DashboardPage() {
           { label: "Average Score", value: avgScore.toFixed(1), icon: Target },
           { label: "Avg Accuracy", value: `${avgAcc.toFixed(1)}%`, icon: TrendingUp },
           { label: "Chapters Done", value: (progress || []).length, icon: Bookmark },
-        ].map((s) => (
-          <Card key={s.label}>
+        ].map((s, i) => (
+          <Card key={s.label} className={`animate-fade-up ${["", "delay-1", "delay-2", "delay-3"][i]}`}>
             <CardContent className="flex items-center gap-4 p-5">
               <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-navy-50 text-navy-700">
                 <s.icon className="h-5 w-5" />
@@ -74,7 +92,7 @@ export default async function DashboardPage() {
         <Card className="lg:col-span-2">
           <CardHeader><CardTitle>Performance Trend</CardTitle></CardHeader>
           <CardContent>
-            <PerformanceChart attempts={done.slice().reverse()} />
+            <PerformanceChart attempts={visible.filter((a) => a.score != null).slice().reverse()} />
           </CardContent>
         </Card>
 
@@ -117,11 +135,13 @@ export default async function DashboardPage() {
           <Card>
             <CardHeader><CardTitle className="text-base">Recent Tests</CardTitle></CardHeader>
             <CardContent className="space-y-3">
-              {done.length === 0 && <p className="text-sm text-slate-500">No tests yet. Start your first mock test!</p>}
-              {done.slice(0, 5).map((a) => (
+              {visible.length === 0 && <p className="text-sm text-slate-500">No tests yet. Start your first mock test!</p>}
+              {visible.slice(0, 5).map((a) => (
                 <div key={a.test_id + a.submitted_at} className="flex items-center justify-between text-sm">
                   <span className="text-slate-600">{new Date(a.submitted_at).toLocaleDateString("en-IN")}</span>
-                  <span className="font-semibold text-navy-900">{a.score?.toFixed(1)} / {a.total_marks?.toFixed(0)}</span>
+                  {a.score != null
+                    ? <span className="font-semibold text-navy-900">{a.score?.toFixed(1)} / {a.total_marks?.toFixed(0)}</span>
+                    : <span className="text-xs text-slate-400">Result pending</span>}
                 </div>
               ))}
             </CardContent>

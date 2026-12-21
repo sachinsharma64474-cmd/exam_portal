@@ -12,7 +12,9 @@ const typeLabel: Record<string, string> = { chapter: "Chapter-wise", subject: "S
 
 export default async function MockTestsPage({ searchParams }: { searchParams: { exam?: string } }) {
   const supabase = createClient();
-  let query = supabase.from("mock_tests").select("id,title,description,test_type,duration_minutes,total_marks,is_premium,exam_id").eq("is_published", true).order("created_at", { ascending: false });
+  // Practice tests only — live/scheduled government exams live under /live-exams
+  // (exam_mode column added in migration 0011).
+  let query = supabase.from("mock_tests").select("id,title,description,test_type,duration_minutes,total_marks,is_premium,exam_id").eq("is_published", true).eq("exam_mode", "practice").order("created_at", { ascending: false });
   if (searchParams.exam) query = query.eq("exam_id", searchParams.exam);
   const { data: tests } = await query;
   const { data: exams } = await supabase.from("exams").select("id,name,name_hi");
@@ -23,8 +25,8 @@ export default async function MockTestsPage({ searchParams }: { searchParams: { 
       <h1 className="text-3xl font-bold text-navy-900">Mock Tests</h1>
       <p className="mt-1 text-slate-500">Real exam pattern • Timer • Negative marking • Instant results</p>
       <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {(tests || []).map((t) => (
-          <Card key={t.id} className="flex flex-col transition hover:-translate-y-1 hover:shadow-lg">
+        {(tests || []).map((t, i) => (
+          <Card key={t.id} className={`animate-fade-up flex flex-col transition hover:-translate-y-1 hover:shadow-lg ${["", "delay-1", "delay-2", "delay-3", "delay-4", "delay-5"][i % 6]}`}>
             <CardContent className="flex flex-1 flex-col p-6">
               <div className="mb-2 flex items-center justify-between">
                 <Badge className="bg-navy-50 text-navy-700">{typeLabel[t.test_type] || t.test_type}</Badge>

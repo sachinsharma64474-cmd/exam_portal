@@ -143,6 +143,9 @@ def list_tests(supabase: Client = Depends(get_supabase), user_id: str = Depends(
 def get_test(test_id: str, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
     test = _get_test(supabase, test_id)
     _require_premium_access(supabase, test, user_id)
+    # Live/scheduled exams: questions are only visible inside the exam window.
+    if _exam_mode(test) != "practice" and not _exam_window_open(test):
+        raise HTTPException(403, "This exam is not live right now.")
     # Questions are returned WITHOUT correct_option/explanation — answers are
     # only revealed by /attempts/{id}/result after submission.
     qs = supabase.table("mock_test_questions").select(

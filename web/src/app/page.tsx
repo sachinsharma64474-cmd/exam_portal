@@ -33,25 +33,25 @@ export default async function HomePage() {
     <div>
       {/* HERO */}
       <section className="relative overflow-hidden bg-gradient-to-br from-navy-950 via-navy-900 to-navy-800 text-white">
-        <div className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 rounded-full bg-brand/20 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-40 -left-20 h-96 w-96 rounded-full bg-brand/10 blur-3xl" />
+        <div className="pointer-events-none absolute -right-32 -top-32 h-96 w-96 animate-float rounded-full bg-brand/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-40 -left-20 h-96 w-96 animate-float rounded-full bg-brand/10 blur-3xl [animation-delay:2.5s]" />
         <div className="relative mx-auto max-w-7xl px-4 py-20 text-center md:py-28">
-          <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-1.5 text-xs font-medium text-brand-200">
+          <p className="animate-fade-up mb-4 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-1.5 text-xs font-medium text-brand-200">
             <Sparkles className="h-3.5 w-3.5" /> AI-Powered • Hindi + English
           </p>
-          <h1 className="mx-auto max-w-3xl text-4xl font-extrabold leading-tight tracking-tight md:text-6xl">
+          <h1 className="animate-fade-up delay-1 mx-auto max-w-3xl text-4xl font-extrabold leading-tight tracking-tight md:text-6xl">
             Prepare Smart. Crack Your{" "}
-            <span className="bg-gradient-to-r from-sky-300 to-brand bg-clip-text text-transparent">
+            <span className="animate-gradient bg-gradient-to-r from-sky-300 via-brand to-sky-300 bg-clip-text text-transparent">
               Government Exam.
             </span>
           </h1>
-          <p className="mx-auto mt-5 max-w-2xl text-lg text-slate-300">
+          <p className="animate-fade-up delay-2 mx-auto mt-5 max-w-2xl text-lg text-slate-300">
             Smart notes, previous-year analysis, mock tests and ExamPath AI — everything a Madhya
             Pradesh aspirant needs, in Hindi, English or Hinglish.
           </p>
 
           {/* Search */}
-          <form action="/study-material" method="get" className="mx-auto mt-8 flex max-w-xl gap-2">
+          <form action="/study-material" method="get" className="animate-fade-up delay-3 mx-auto mt-8 flex max-w-xl gap-2">
             <div className="relative flex-1">
               <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
@@ -65,7 +65,7 @@ export default async function HomePage() {
             </button>
           </form>
 
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <div className="animate-fade-up delay-4 mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link href="/register" className={cn(buttonVariants({ size: "lg" }), "bg-white text-navy-900 hover:bg-slate-100")}>
               Start Free <ArrowRight className="h-4 w-4" />
             </Link>
@@ -88,8 +88,8 @@ export default async function HomePage() {
           </Link>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {(exams || []).slice(0, 8).map((e) => (
-            <Link key={e.id} href={`/exams/${e.slug}`} className="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:shadow-md">
+          {(exams || []).slice(0, 8).map((e, i) => (
+            <Link key={e.id} href={`/exams/${e.slug}`} className={`hover-lift animate-fade-up group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-brand/40 ${["", "delay-1", "delay-2", "delay-3"][i % 4]}`}>
               <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-navy-50 text-xl">
                 {examIcons[e.slug] || "📚"}
               </div>
@@ -161,7 +161,7 @@ export default async function HomePage() {
             { icon: Newspaper, title: "Current Affairs", desc: "Daily & monthly MP/national news, government schemes & quizzes." },
             { icon: Sparkles, title: "Free Mock Tests", desc: "Try real exam-pattern tests before you pay — no card required." },
           ].map((f) => (
-            <div key={f.title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div key={f.title} className="hover-lift animate-fade-up rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <f.icon className="mb-3 h-6 w-6 text-brand" />
               <h3 className="font-semibold text-navy-900">{f.title}</h3>
               <p className="mt-1.5 text-sm text-slate-500">{f.desc}</p>

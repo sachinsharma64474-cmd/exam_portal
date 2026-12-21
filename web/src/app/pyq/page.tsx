@@ -10,6 +10,27 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Repeat, Sparkles, FileUp } from "lucide-react";
 
+// question_bank.correct_answer is free text — it may be an index ("2"),
+// a letter ("C"), or the answer text itself. Resolve to an option index.
+function correctIdx(q: any): number {
+  const opts = q.options || [];
+  const ca = String(q.correct_answer ?? "").trim();
+  if (!ca) return -1;
+  if (/^\d+$/.test(ca)) {
+    const n = parseInt(ca, 10);
+    if (n >= 0 && n < opts.length) return n;
+    // 1-based index fallback
+    if (n - 1 >= 0 && n - 1 < opts.length) return n - 1;
+  }
+  const up = ca.toUpperCase();
+  if (/^[A-E]$/.test(up)) {
+    const li = up.charCodeAt(0) - 65;
+    if (li >= 0 && li < opts.length) return li;
+  }
+  const ti = opts.findIndex((o: string) => String(o).trim().toLowerCase() === ca.toLowerCase());
+  return ti;
+}
+
 function PyqInner() {
   const params = useSearchParams();
   const [questions, setQuestions] = useState<any[]>([]);
@@ -74,7 +95,7 @@ function PyqInner() {
 
       <div className="mt-6 space-y-4">
         {questions.map((q) => (
-          <Card key={q.id}>
+          <Card key={q.id} className="animate-fade-up">
             <CardContent className="p-5">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge className="bg-red-50 text-red-700"><Repeat className="mr-1 h-3 w-3" />Appeared in {q.frequency} year{q.frequency > 1 ? "s" : ""}</Badge>
@@ -84,10 +105,13 @@ function PyqInner() {
               <p className="mt-3 font-medium text-slate-800">{q.question_text}</p>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {(q.options || []).map((o: string, i: number) => (
-                  <span key={i} className={`rounded-lg px-2.5 py-1 text-xs ${i === q.correct_answer ? "bg-green-100 font-semibold text-green-800" : "bg-slate-100 text-slate-600"}`}>
+                  <span key={i} className={`rounded-lg px-2.5 py-1 text-xs ${i === correctIdx(q) ? "bg-green-100 font-semibold text-green-800" : "bg-slate-100 text-slate-600"}`}>
                     {String.fromCharCode(65 + i)}. {o}
                   </span>
                 ))}
+                {correctIdx(q) === -1 && q.correct_answer && (
+                  <span className="rounded-lg bg-green-100 px-2.5 py-1 text-xs font-semibold text-green-800">Ans: {q.correct_answer}</span>
+                )}
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-slate-400">
