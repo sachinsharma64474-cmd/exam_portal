@@ -114,7 +114,7 @@ Table Editor → table kholo → right side **Export** → CSV.
 
 ## 5. Migration Verification
 
-Repo mein 10 migrations hain (`supabase/migrations/0001` se `0010` tak). Pehle check karo kaunsi already apply hui hain — **kuch bhi blindly rerun mat karo**.
+Repo mein 13 migrations hain (`supabase/migrations/0001` se `0013` tak). Pehle check karo kaunsi already apply hui hain — **kuch bhi blindly rerun mat karo**.
 
 ### 5a. Kaunsi migrations applied hain — check karo
 
@@ -170,6 +170,9 @@ where tgname = 'profiles_guard_membership';
 | 1 | `supabase/migrations/0008_chapter_notes.sql` | `book_chapters.owner_id` + backfill, chapter notes columns, `book_chapter_progress` table, `pg_trgm` search index | 0001–0007 (already applied) |
 | 2 | `supabase/migrations/0009_security_hardening.sql` | membership guard trigger, RLS tightening, `payments` ke naye columns (`razorpay_signature`, `paid_at`, `subscription_id`) | 0008 se independent, par order maintain karo |
 | 3 | `supabase/migrations/0010_webhook_refunds.sql` | `webhook_events` + `refunds` tables, admin-read RLS | **zaroori: 0010 webhook ke bina payment webhook 500 dega** |
+| 4 | `supabase/migrations/0011_live_exams.sql` | `mock_tests.exam_mode/scheduled_at/live_at/results_declared_at`, `test_attempts.admit_card_no` | Live exams ke bina `exam_mode` column missing error dega |
+| 5 | `supabase/migrations/0012_exam_intelligence.sql` | `timer_adjustments`, `ai_predictions`, `ai_generated_questions` | Timer control/AI features ke liye |
+| 6 | `supabase/migrations/0013_session_conflict.sql` | `test_attempts.session_token/session_seen_at` | Session conflict detection ke liye (optional par recommended) |
 
 ### 6a. Pehle 0008 se pehle ek safety check
 
