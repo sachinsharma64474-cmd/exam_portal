@@ -2,11 +2,12 @@
 import hashlib
 import json
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from supabase import Client
-from app.deps import get_supabase, get_user_id, check_ai_quota
+from app.deps import get_supabase, get_user_id, check_ai_quota, rate_limit_user
 from app.config import get_settings
 from app.services import ai as ai_service
+from app.routers.admin import require_admin
 
 router = APIRouter(prefix="/api/pyq", tags=["pyq"])
 settings = get_settings()
@@ -17,13 +18,21 @@ def _norm(text: str) -> str:
 
 
 @router.post("/import")
-def import_paper(paper: dict, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
+def import_paper(paper: dict, supabase: Client = Depends(get_supabase),
+                 user_id: str = Depends(rate_limit_user("pyq_import", 30, 3600))):
     """Admin/content-manager import of verified PYQ entries.
     paper = {exam_id, subject_id, year, paper_reference, questions: [{question_text, options, correct_answer, explanation, topic, page_number}]}
     Detects exact duplicates via normalized-text hash."""
+    require_admin(supabase, user_id)
+    questions = paper.get("questions") or []
+    if not isinstance(questions, list) or len(questions) > 500:
+        raise HTTPException(400, "questions must be a list of at most 500 items")
+    for q in questions:
+        if not isinstance(q, dict) or not (q.get("question_text") or "").strip():
+            raise HTTPException(400, "Each question requires question_text")
     rows = []
     occ_rows = []
-    for q in paper.get("questions", []):
+    for q in questions:
         h = hashlib.sha256(_norm(q["question_text"]).encode()).hexdigest()[:32]
         existing = supabase.table("question_bank").select("id").eq("exam_id", paper["exam_id"]) \
             .filter("question_text", "ilike", q["question_text"][:80]).execute()
@@ -57,16 +66,27 @@ def frequent_questions(exam_id: str | None = None, subject_id: str | None = None
                        min_years: int = 1, supabase: Client = Depends(get_supabase),
                        user_id: str = Depends(get_user_id)):
     """Questions verified to appear in >= min_years distinct years."""
-    q = supabase.table("question_bank").select("id,question_text,options,correct_answer,explanation,topic,subject_id,exam_id")
+    min_years = max(1, min(int(min_years or 1), 20))
+    q = supabase.table("question_bank").select("id,question_text,options,correct_answer,explanation,topic,subject_id,exam_id") \
+        .order("created_at", desc=True).limit(3000)
     if exam_id:
         q = q.eq("exam_id", exam_id)
     if subject_id:
         q = q.eq("subject_id", subject_id)
     qs = q.execute().data or []
     out = []
+    # Batch-fetch all occurrences in chunks — avoids one query per question.
+    occ_by_q: dict[str, list] = {}
+    ids = [item["id"] for item in qs]
+    for i in range(0, len(ids), 400):
+        chunk = ids[i:i + 400]
+        occ_rows = supabase.table("question_occurrences") \
+            .select("question_bank_id,year,paper_reference,page_number") \
+            .in_("question_bank_id", chunk).execute().data or []
+        for o in occ_rows:
+            occ_by_q.setdefault(o["question_bank_id"], []).append(o)
     for item in qs:
-        occ = supabase.table("question_occurrences").select("year,paper_reference,page_number") \
-            .eq("question_bank_id", item["id"]).execute().data or []
+        occ = occ_by_q.get(item["id"], [])
         years = sorted({o["year"] for o in occ})
         if len(years) >= min_years:
             out.append({**item, "years": years, "occurrences": occ,
@@ -79,16 +99,24 @@ def frequent_questions(exam_id: str | None = None, subject_id: str | None = None
 @router.get("/groups")
 def question_groups(exam_id: str | None = None, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
     """Similar-question groups. Populated by AI dedup job (see services/dedup.py)."""
-    res = supabase.table("question_groups").select("*").execute().data or []
+    q = supabase.table("question_groups").select("id,question_bank_id,group_key,relation_type").limit(500)
+    if exam_id:
+        # question_groups has no exam_id column — resolve via question_bank.
+        bank_ids = [r["id"] for r in supabase.table("question_bank").select("id") \
+            .eq("exam_id", exam_id).limit(5000).execute().data or []]
+        if not bank_ids:
+            return {"groups": [], "note": "No questions for this exam yet."}
+        q = q.in_("question_bank_id", bank_ids[:500])
+    res = q.execute().data or []
     if not res:
         return {"groups": [], "note": "Run the deduplication job to group similar questions."}
     return {"groups": res}
 
 
 class SimilarRequest(BaseModel):
-    question_text: str
-    subject: str | None = None
-    count: int = 5
+    question_text: str = Field(min_length=5, max_length=4000)
+    subject: str | None = Field(default=None, max_length=200)
+    count: int = Field(default=5, ge=1, le=20)
     language: str = "hinglish"
 
 

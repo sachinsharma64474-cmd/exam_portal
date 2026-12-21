@@ -31,16 +31,34 @@ async def upload_paper(
     if membership != "premium":
         raise HTTPException(403, "Paper uploads require Premium membership")
 
+    # Validate optional FK/format fields before hitting the DB.
+    for label, val in (("exam_id", exam_id), ("subject_id", subject_id)):
+        if val:
+            try:
+                uuid.UUID(val)
+            except (ValueError, AttributeError):
+                raise HTTPException(400, f"Invalid {label}")
+    if year and not (1900 <= year <= 2100):
+        raise HTTPException(400, "Invalid year")
+    exam_name = (exam_name or "")[:300]
+    shift = (shift or "")[:50]
+    source_url = (source_url or "")[:1000]
+    if source_url and not source_url.startswith(("http://", "https://")):
+        raise HTTPException(400, "source_url must be http(s)")
+
     fname = (file.filename or "").lower()
     if file.content_type not in ALLOWED_MIME and not fname.endswith((".pdf", ".png", ".jpg", ".jpeg")):
         raise HTTPException(400, "Only PDF or image files are allowed")
+    # Sanitize filename for storage path (strip path components & weird chars)
+    import re as _re
+    safe_name = _re.sub(r"[^A-Za-z0-9._-]", "_", file.filename or "upload")[:120] or "upload"
 
     data = await file.read()
     if len(data) / (1024 * 1024) > MAX_MB:
         raise HTTPException(413, f"File exceeds {MAX_MB} MB limit")
 
     sub_id = str(uuid.uuid4())
-    storage_path = f"{user_id}/{sub_id}/{file.filename}"
+    storage_path = f"{user_id}/{sub_id}/{safe_name}"
     supabase.storage.from_("paper-uploads").upload(storage_path, data, {"content-type": file.content_type or "application/octet-stream"})
 
     res = supabase.table("paper_submissions").insert({
@@ -51,7 +69,7 @@ async def upload_paper(
         "year": year or None,
         "subject_id": subject_id or None,
         "shift": shift or None,
-        "file_name": file.filename,
+        "file_name": safe_name,
         "storage_path": storage_path,
         "source_url": source_url or None,
         "status": "pending",

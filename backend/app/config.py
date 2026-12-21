@@ -16,6 +16,12 @@ class Settings(BaseSettings):
     max_pdf_pages: int = 500
     daily_ai_quota_free: int = 20
     daily_ai_quota_premium: int = 500
+    # Comma-separated extra frontend origins (e.g. production domain).
+    cors_origins: str = ""
+    frontend_url: str = "http://localhost:3000"
+    # Refund policy: revoke premium when cumulative refunded amount reaches
+    # this percentage of the original payment (100 = full refund only).
+    refund_revoke_threshold_pct: int = 100
 
     class Config:
         env_file = ".env"

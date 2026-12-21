@@ -28,7 +28,7 @@ export default function PricingPage() {
               <li key={f} className="flex gap-2"><Check className="mt-0.5 h-4 w-4 text-sky-300" />{f}</li>
             ))}
           </ul>
-          <Link href="/register" className={cn(buttonVariants(), "mt-8 w-full bg-brand hover:bg-brand-dark")}>Go Premium</Link>
+          <Link href="/settings" className={cn(buttonVariants(), "mt-8 w-full bg-brand hover:bg-brand-dark")}>Go Premium</Link>
           <p className="mt-3 text-center text-xs text-slate-400">Secure payments via Razorpay • UPI, cards, netbanking</p>
         </div>
       </div>

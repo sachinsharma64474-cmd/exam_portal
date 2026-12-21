@@ -40,15 +40,20 @@ export default function TestRunnerPage() {
       setTest(t);
       setQuestions(qs as Q[]);
       try {
-        const att = await apiFetch<{ attempt_id: string }>(`/api/tests/${id}/attempts`, { method: "POST" });
+        const att = await apiFetch<{ attempt_id: string; started_at?: string }>(`/api/tests/${id}/attempts`, { method: "POST" });
         setAttemptId(att.attempt_id);
+        // On a resumed attempt, subtract already-elapsed time so the timer
+        // can't be reset by reloading (server enforces the real deadline).
+        const elapsed = att.started_at
+          ? Math.max(0, Math.floor((Date.now() - new Date(att.started_at).getTime()) / 1000))
+          : 0;
+        setTimeLeft(Math.max(0, t.duration_minutes * 60 - elapsed));
       } catch (e: any) {
         setError(e.message);
         setPhase("done");
         return;
       }
       setAnswers(Object.fromEntries(qs.map((q) => [q.id, { selected_option: null, flagged: false, time_spent_seconds: 0 }])));
-      setTimeLeft(t.duration_minutes * 60);
       startRef.current = Date.now();
       setPhase("running");
     })();
@@ -67,6 +72,24 @@ export default function TestRunnerPage() {
     if (phase === "running" && timeLeft <= 0) submit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeLeft, phase]);
+
+  // Autosave answers every 30s so a closed tab / crash doesn't lose progress.
+  // `answers`/`questions` in deps recreate the interval on each change, so
+  // the callback always sees the latest state.
+  useEffect(() => {
+    if (phase !== "running" || !attemptId) return;
+    const t = setInterval(() => { saveProgress(); }, 30000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, attemptId, answers, questions]);
+
+  // Warn before leaving mid-test.
+  useEffect(() => {
+    if (phase !== "running") return;
+    const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [phase]);
 
   const q = questions[current];
   const answeredCount = Object.values(answers).filter((a) => a.selected_option !== null).length;

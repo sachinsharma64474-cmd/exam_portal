@@ -21,15 +21,21 @@ INJECTION_GUARD = (
 )
 
 
+def _lang_instruction(language: str) -> str:
+    return LANG_INSTR.get(language, LANG_INSTR["hinglish"])
+
+
 def _get_doc_text(supabase: Client, doc_id: str, user_id: str, max_chars: int = 120_000) -> str:
+    # Ownership check FIRST — don't read another user's pages even transiently.
+    doc = supabase.table("uploaded_documents").select("owner_id,status").eq("id", doc_id).single().execute()
+    if not doc.data or doc.data["owner_id"] != user_id:
+        raise HTTPException(403, "Not your document")
+    if doc.data.get("status") not in (None, "completed"):
+        raise HTTPException(400, "Document is not ready for AI processing")
     res = supabase.table("document_pages").select("page_number,text_content") \
         .eq("document_id", doc_id).order("page_number").execute()
     if not res.data:
         raise HTTPException(404, "Document has no extracted text")
-    # RLS allows owner read; double-check ownership
-    doc = supabase.table("uploaded_documents").select("owner_id").eq("id", doc_id).single().execute()
-    if not doc.data or doc.data["owner_id"] != user_id:
-        raise HTTPException(403, "Not your document")
     out = []
     total = 0
     for p in res.data:
@@ -62,7 +68,7 @@ def short_notes(req: GenRequest, supabase: Client = Depends(get_supabase), user_
         raise HTTPException(503, "OPENAI_API_KEY not configured on server")
     text = _get_doc_text(supabase, req.document_id, user_id)
     prompt = (
-        f"{LANG_INSTR[req.language]} Create SHORT revision notes from this study document. "
+        f"{_lang_instruction(req.language)} Create SHORT revision notes from this study document. "
         "Include: chapter-wise summaries, important definitions, bullet points, important dates/facts, "
         "and difficult concepts explained simply. Respond as JSON: "
         '{"title": str, "chapters": [{"heading": str, "summary": str, "bullets": [str], "key_facts": [str]}]}'
@@ -88,7 +94,7 @@ def detailed_notes(req: GenRequest, supabase: Client = Depends(get_supabase), us
         raise HTTPException(503, "OPENAI_API_KEY not configured on server")
     text = _get_doc_text(supabase, req.document_id, user_id, max_chars=60_000)
     prompt = (
-        f"{LANG_INSTR[req.language]} Create DETAILED study notes. Include topic-wise explanations, "
+        f"{_lang_instruction(req.language)} Create DETAILED study notes. Include topic-wise explanations, "
         "examples, tables where useful, key concepts, and important facts. "
         "Respond as JSON: {\"title\": str, \"sections\": [{\"topic\": str, \"explanation\": str, "
         "\"examples\": [str], \"key_concepts\": [str], \"facts\": [str]}]}"
@@ -114,7 +120,7 @@ def revision_notes(req: GenRequest, supabase: Client = Depends(get_supabase), us
         raise HTTPException(503, "OPENAI_API_KEY not configured on server")
     text = _get_doc_text(supabase, req.document_id, user_id, max_chars=40_000)
     prompt = (
-        f"{LANG_INSTR[req.language]} Create RE vision material: one-page revision notes, quick revision "
+        f"{_lang_instruction(req.language)} Create RE vision material: one-page revision notes, quick revision "
         "sheets, important dates list, formula sheets, and flashcards. "
         "Respond as JSON: {\"one_pager\": str, \"dates\": [str], \"formulas\": [str], "
         "\"flashcards\": [{\"front\": str, \"back\": str}]}"
@@ -140,7 +146,7 @@ def topic_analysis(req: GenRequest, supabase: Client = Depends(get_supabase), us
         raise HTTPException(503, "OPENAI_API_KEY not configured on server")
     text = _get_doc_text(supabase, req.document_id, user_id, max_chars=60_000)
     prompt = (
-        f"{LANG_INSTR[req.language]} Analyze which topics in this document are most important for "
+        f"{_lang_instruction(req.language)} Analyze which topics in this document are most important for "
         "Indian government exams (MP Patwari/MPPSC/MP Police). Categorize each topic as high, medium, "
         "or low priority. IMPORTANT: do not invent exam frequency statistics; base priority on topic "
         "centrality and typical syllabus coverage. "
@@ -169,6 +175,11 @@ class McqRequest(BaseModel):
     count: int = 10
     difficulty: str | None = None  # easy|medium|difficult or None for mixed
 
+    def model_post_init(self, __context):
+        self.count = max(1, min(int(self.count or 10), 50))
+        if self.difficulty and self.difficulty.lower() not in ("easy", "medium", "difficult", "hard"):
+            self.difficulty = None
+
 
 @router.post("/generate-mcqs")
 def generate_mcqs(req: McqRequest, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
@@ -179,7 +190,7 @@ def generate_mcqs(req: McqRequest, supabase: Client = Depends(get_supabase), use
     diff = f" All questions must be {req.difficulty} difficulty." if req.difficulty else \
         " Include a mix of easy, medium and difficult questions."
     prompt = (
-        f"{LANG_INSTR[req.language]} Generate {req.count} MCQs from this document.{diff} "
+        f"{_lang_instruction(req.language)} Generate {req.count} MCQs from this document.{diff} "
         "Each question: 4 options, correct answer index (0-3), explanation, and source page number. "
         "Respond as JSON: {\"questions\": [{\"question\": str, \"options\": [str], "
         "\"correct_option\": int, \"explanation\": str, \"difficulty\": str, \"source_page\": int}]}"
@@ -207,10 +218,16 @@ def generate_mcqs(req: McqRequest, supabase: Client = Depends(get_supabase), use
 
 
 @router.get("/notes")
-def list_notes(document_id: str | None = None, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
-    q = supabase.table("generated_notes").select("*").eq("owner_id", user_id).order("created_at", desc=True)
+def list_notes(document_id: str | None = None, note_type: str | None = None,
+               limit: int = 50, supabase: Client = Depends(get_supabase),
+               user_id: str = Depends(get_user_id)):
+    limit = max(1, min(int(limit or 50), 200))
+    q = (supabase.table("generated_notes").select("*").eq("owner_id", user_id)
+         .order("created_at", desc=True).limit(limit))
     if document_id:
         q = q.eq("document_id", document_id)
+    if note_type:
+        q = q.eq("note_type", note_type)
     return {"notes": q.execute().data}
 
 

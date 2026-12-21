@@ -1,5 +1,6 @@
 """Admin endpoints — require admin/content_manager role."""
 import hashlib
+from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from supabase import Client
@@ -29,7 +30,7 @@ def overview(supabase: Client = Depends(get_supabase), user_id: str = Depends(ge
         "attempts": count("test_attempts"),
         "questions": count("question_bank"),
         "ai_calls_today": supabase.table("ai_usage_logs").select("id", count="exact") \
-            .gte("created_at", "2000-01-01").execute().count or 0,
+            .gte("created_at", datetime.now(timezone.utc).date().isoformat()).execute().count or 0,
     }
 
 

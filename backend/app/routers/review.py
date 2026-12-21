@@ -63,7 +63,11 @@ def list_papers(status: str | None = None, exam_id: str | None = None, year: int
     if year:
         query = query.eq("year", year)
     if q:
-        query = query.or_(f"file_name.ilike.%{q}%,exam_name.ilike.%{q}%,detected_exam.ilike.%{q}%")
+        # Sanitize: PostgREST or_() syntax breaks (or is injectable) if the
+        # term contains commas/parens/dots. Strip them and cap length.
+        safe_q = "".join(ch for ch in q if ch not in "(),.%*\\")[:100]
+        if safe_q:
+            query = query.or_(f"file_name.ilike.%{safe_q}%,exam_name.ilike.%{safe_q}%,detected_exam.ilike.%{safe_q}%")
     if date_from:
         query = query.gte("created_at", date_from)
     if date_to:

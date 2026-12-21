@@ -22,11 +22,19 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="ExamPath MP API", version="0.1.0", lifespan=lifespan)
 
+settings = get_settings()
+_cors_origins = ["http://localhost:3000", "http://127.0.0.1:3000", settings.frontend_url]
+_cors_origins += [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "https://*.vercel.app"],
+    # NOTE: Starlette does NOT support "*" inside allow_origins entries —
+    # "https://*.vercel.app" there is invalid and silently matches nothing.
+    # Vercel preview/production domains for THIS project are matched via regex.
+    allow_origins=[o for o in _cors_origins if o],
+    allow_origin_regex=r"^https://exam-path[a-z0-9-]*\.vercel\.app$",
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 

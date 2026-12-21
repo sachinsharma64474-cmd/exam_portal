@@ -2,7 +2,7 @@
 import re
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from supabase import Client
 from app.deps import get_supabase, get_user_id, check_ai_quota, get_membership
 from app.config import get_settings
@@ -87,11 +87,11 @@ class GenerateIn(BaseModel):
     document_id: str
     chapter_id: str | None = None
     exam_id: str | None = None
-    exam_name: str | None = None
-    exam_slug: str | None = None
+    exam_name: str | None = Field(default=None, max_length=300)
+    exam_slug: str | None = Field(default=None, max_length=200)
     language: str = "hinglish"
-    outputs: list[str]
-    mcq_count: int = 10
+    outputs: list[str] = Field(max_length=20)
+    mcq_count: int = Field(default=10, ge=1, le=50)
 
 
 def _process_generation(gen_id: str, payload: GenerateIn, user_id: str):
@@ -164,6 +164,14 @@ def generate(payload: GenerateIn, background_tasks: BackgroundTasks,
     check_ai_quota(supabase, user_id)
     if not ai_service.embeddings_available():
         raise HTTPException(503, "OPENAI_API_KEY not configured on server")
+
+    import uuid as _uuid
+    for label, val in (("document_id", payload.document_id), ("chapter_id", payload.chapter_id), ("exam_id", payload.exam_id)):
+        if val:
+            try:
+                _uuid.UUID(str(val))
+            except (ValueError, AttributeError, TypeError):
+                raise HTTPException(400, f"Invalid {label}")
 
     outputs = [o for o in payload.outputs if o in VALID_OUTPUTS]
     if not outputs:

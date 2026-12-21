@@ -56,6 +56,23 @@ async def search_books(query: str, rows: int = 8) -> list[dict]:
     return results
 
 
+MAX_DOWNLOAD_BYTES = 60 * 1024 * 1024  # 60 MB cap — prevents memory exhaustion
+
+
+async def _get_capped(client: httpx.AsyncClient, url: str):
+    """GET with a hard size cap; raises ValueError if the body is too large."""
+    async with client.stream("GET", url) as r:
+        r.raise_for_status()
+        chunks = []
+        total = 0
+        async for chunk in r.aiter_bytes(1024 * 256):
+            total += len(chunk)
+            if total > MAX_DOWNLOAD_BYTES:
+                raise ValueError("Book file is too large to import (>60 MB).")
+            chunks.append(chunk)
+        return b"".join(chunks), r
+
+
 async def fetch_book_text(identifier: str) -> dict:
     """Download a book's full text from archive.org.
     Returns {title, text, source_url, format} or raises ValueError with reason."""
@@ -74,9 +91,8 @@ async def fetch_book_text(identifier: str) -> dict:
 
         if txt_file:
             url = f"https://archive.org/download/{identifier}/{txt_file['name']}"
-            r = await client.get(url)
-            r.raise_for_status()
-            text = r.text
+            body, _ = await _get_capped(client, url)
+            text = body.decode("utf-8", errors="replace")
             if len(text) < 500:
                 raise ValueError("Downloaded text is too short — this item may be scanned images without OCR text.")
             return {
@@ -88,11 +104,10 @@ async def fetch_book_text(identifier: str) -> dict:
 
         if pdf_file:
             url = f"https://archive.org/download/{identifier}/{pdf_file['name']}"
-            r = await client.get(url)
-            r.raise_for_status()
+            body, _ = await _get_capped(client, url)
             # extract via PyMuPDF
             import fitz, io
-            doc = fitz.open(stream=r.content, filetype="pdf")
+            doc = fitz.open(stream=body, filetype="pdf")
             parts = []
             for page in doc:
                 parts.append(page.get_text("text") or "")

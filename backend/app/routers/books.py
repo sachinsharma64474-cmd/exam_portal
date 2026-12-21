@@ -30,8 +30,13 @@ async def import_book(payload: ImportIn, supabase: Client = Depends(get_supabase
     if membership != "premium":
         raise HTTPException(403, "Book import requires Premium membership")
 
+    import re as _re
+    identifier = (payload.identifier or "").strip()
+    if not _re.fullmatch(r"[A-Za-z0-9._-]{3,200}", identifier):
+        raise HTTPException(400, "Invalid book identifier")
+
     try:
-        book = await book_service.fetch_book_text(payload.identifier)
+        book = await book_service.fetch_book_text(identifier)
     except ValueError as e:
         raise HTTPException(422, str(e))
     except Exception as e:

@@ -1,9 +1,9 @@
 import json
 from datetime import date, timedelta
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from supabase import Client
-from app.deps import get_supabase, get_user_id, check_ai_quota
+from app.deps import get_supabase, get_user_id, check_ai_quota, rate_limit_user
 from app.config import get_settings
 from app.services import ai as ai_service
 
@@ -40,13 +40,14 @@ def _retrieve(supabase: Client, doc_id: str, query: str, k: int = 8) -> list[dic
 
 class ChatRequest(BaseModel):
     session_id: str | None = None
-    message: str
+    message: str = Field(min_length=1, max_length=8000)
     document_id: str | None = None
     language: str = "hinglish"
 
 
 @router.post("")
-def chat(req: ChatRequest, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
+def chat(req: ChatRequest, supabase: Client = Depends(get_supabase),
+         user_id: str = Depends(rate_limit_user("chat", 120, 3600))):
     check_ai_quota(supabase, user_id)
     if not ai_service.embeddings_available():
         raise HTTPException(503, "OPENAI_API_KEY not configured on server")
@@ -136,10 +137,10 @@ def delete_session(session_id: str, supabase: Client = Depends(get_supabase), us
 
 # ---------- Study planner ----------
 class PlanRequest(BaseModel):
-    exam_name: str
-    exam_date: str | None = None
-    hours_per_day: float = 4
-    weak_subjects: list[str] = []
+    exam_name: str = Field(min_length=1, max_length=200)
+    exam_date: str | None = Field(default=None, max_length=40)
+    hours_per_day: float = Field(default=4, ge=0.5, le=24)
+    weak_subjects: list[str] = Field(default=[], max_length=20)
     language: str = "hinglish"
     plan_type: str = "30"  # 7 | 30 | 60
 
@@ -168,10 +169,10 @@ def study_plan(req: PlanRequest, supabase: Client = Depends(get_supabase), user_
 
 # ---------- Interactive practice ----------
 class PracticeRequest(BaseModel):
-    subject: str | None = None
+    subject: str | None = Field(default=None, max_length=200)
     exam_id: str | None = None
-    count: int = 5
-    difficulty: str = "medium"
+    count: int = Field(default=5, ge=1, le=20)
+    difficulty: str = Field(default="medium", max_length=20)
     language: str = "hinglish"
 
 
@@ -194,11 +195,11 @@ def practice_question(req: PracticeRequest, supabase: Client = Depends(get_supab
 
 
 class CheckAnswerRequest(BaseModel):
-    question: str
-    options: list[str]
-    correct_option: int
-    student_answer: int
-    explanation: str = ""
+    question: str = Field(max_length=8000)
+    options: list[str] = Field(max_length=10)
+    correct_option: int = Field(ge=0, le=10)
+    student_answer: int = Field(ge=0, le=10)
+    explanation: str = Field(default="", max_length=8000)
     language: str = "hinglish"
 
 
