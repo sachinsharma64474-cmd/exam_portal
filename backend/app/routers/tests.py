@@ -36,7 +36,9 @@ def _get_test(supabase: Client, test_id: str, require_published: bool = True):
         raise HTTPException(404, "Test not found")
     q = supabase.table("mock_tests").select(
         "id,title,description,test_type,duration_minutes,total_marks,"
-        "negative_marking,is_premium,is_published,exam_id,created_at"
+        "negative_marking,is_premium,is_published,exam_id,created_at,"
+        "exam_mode,scheduled_start_at,scheduled_end_at,live_started_at,"
+        "live_ended_at,instructions,sections,results_declared_at"
     ).eq("id", test_id)
     if require_published:
         q = q.eq("is_published", True)
@@ -68,6 +70,44 @@ def _attempt_state(att: dict, test: dict) -> str:
     if _now() > _attempt_deadline(att, test) + SUBMIT_GRACE:
         return "expired"
     return "in_progress"
+
+
+def _exam_mode(test: dict) -> str:
+    return test.get("exam_mode") or "practice"
+
+
+def _exam_window_open(test: dict) -> bool:
+    """Government-exam style window check.
+
+    practice   -> always open
+    scheduled  -> scheduled_start_at <= now <= scheduled_end_at
+    live       -> live_started_at <= now <= live_ended_at
+                  (live_ended_at falls back to live_started_at + duration)
+    """
+    mode = _exam_mode(test)
+    now = _now()
+    try:
+        if mode == "scheduled":
+            if not test.get("scheduled_start_at") or not test.get("scheduled_end_at"):
+                return False
+            return _parse_ts(test["scheduled_start_at"]) <= now <= _parse_ts(test["scheduled_end_at"])
+        if mode == "live":
+            if not test.get("live_started_at"):
+                return False
+            start = _parse_ts(test["live_started_at"])
+            if test.get("live_ended_at"):
+                end = _parse_ts(test["live_ended_at"])
+            else:
+                end = start + timedelta(minutes=max(int(test.get("duration_minutes") or 60), 1))
+            return start <= now <= end
+    except (ValueError, TypeError):
+        return False
+    return True
+
+
+def _admit_card_no(test_id: str, user_id: str) -> str:
+    """Deterministic admit card number, e.g. EP-1A2B3C4D-9F8E7D6C."""
+    return f"EP-{str(test_id).replace('-', '')[:8].upper()}-{str(user_id).replace('-', '')[:8].upper()}"
 
 
 def _get_attempt(supabase: Client, attempt_id: str, user_id: str):
@@ -106,7 +146,7 @@ def get_test(test_id: str, supabase: Client = Depends(get_supabase), user_id: st
     # Questions are returned WITHOUT correct_option/explanation — answers are
     # only revealed by /attempts/{id}/result after submission.
     qs = supabase.table("mock_test_questions").select(
-        "id,question_text,options,marks,order_index"
+        "id,question_text,options,marks,order_index,section"
     ).eq("test_id", test_id).order("order_index").execute()
     return {"test": test, "questions": qs.data}
 
@@ -116,6 +156,8 @@ def start_attempt(test_id: str, supabase: Client = Depends(get_supabase),
                   user_id: str = Depends(rate_limit_user("test_start", 60, 3600))):
     test = _get_test(supabase, test_id)
     _require_premium_access(supabase, test, user_id)
+    if _exam_mode(test) != "practice" and not _exam_window_open(test):
+        raise HTTPException(403, "This exam is not live right now. Check the schedule on the Live Exams page.")
 
     # Resume an existing unfinished attempt instead of creating duplicates.
     existing = supabase.table("test_attempts").select("*").eq(
@@ -135,6 +177,7 @@ def start_attempt(test_id: str, supabase: Client = Depends(get_supabase),
         "user_id": user_id,
         "test_id": test_id,
         "started_at": _now().isoformat(),
+        "admit_card_no": _admit_card_no(test_id, user_id),
     }).execute()
     if not res.data:
         raise HTTPException(500, "Could not start attempt")
@@ -241,6 +284,12 @@ def submit_attempt(attempt_id: str, supabase: Client = Depends(get_supabase),
     if not upd.data:
         raise HTTPException(400, "Already submitted")
 
+    # Live/scheduled exams: score is stored but NOT returned — the student
+    # only sees it after the admin declares results.
+    if _exam_mode(test) != "practice":
+        return {"submitted": True,
+                "message": "Your answers were recorded. The result will be declared by the exam authority."}
+
     return {
         "score": score, "total_marks": total_marks, "accuracy": accuracy,
         "time_taken_seconds": elapsed,
@@ -250,11 +299,27 @@ def submit_attempt(attempt_id: str, supabase: Client = Depends(get_supabase),
     }
 
 
+@router.get("/attempts/{attempt_id}/answers")
+def get_saved_answers(attempt_id: str, supabase: Client = Depends(get_supabase),
+                      user_id: str = Depends(get_user_id)):
+    """Return the student's own saved answers (no correct_option/explanation)
+    so a resumed attempt can restore state. Works for live exams too —
+    answers are the student's own data, not results."""
+    att = _get_attempt(supabase, attempt_id, user_id)
+    rows = supabase.table("student_answers").select(
+        "question_id,selected_option,flagged,time_spent_seconds"
+    ).eq("attempt_id", attempt_id).execute().data or []
+    return {"attempt_id": attempt_id, "submitted": bool(att.get("submitted_at")), "answers": rows}
+
+
 @router.get("/attempts/{attempt_id}/result")
 def attempt_result(attempt_id: str, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
     att = _get_attempt(supabase, attempt_id, user_id)
+    test = _get_test(supabase, att["test_id"], require_published=False)
+    # Government-exam style: results stay hidden until admin declares them.
+    if _exam_mode(test) != "practice" and not test.get("results_declared_at"):
+        raise HTTPException(403, "Result has not been declared yet. Please check back later.")
     if not att.get("submitted_at"):
-        test = _get_test(supabase, att["test_id"], require_published=False)
         if _attempt_state(att, test) != "expired":
             raise HTTPException(400, "Attempt not submitted yet")
         # Expired-but-never-submitted attempt: score it lazily so the student
@@ -262,7 +327,6 @@ def attempt_result(attempt_id: str, supabase: Client = Depends(get_supabase), us
         score, total_marks, accuracy, total_q, correct, incorrect, unattempted = _score(
             supabase, attempt_id, att["test_id"])
         started = _parse_ts(att["started_at"])
-        test = _get_test(supabase, att["test_id"], require_published=False)
         deadline = _attempt_deadline(att, test)
         supabase.table("test_attempts").update({
             "submitted_at": deadline.isoformat(),

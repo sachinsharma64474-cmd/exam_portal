@@ -9,9 +9,10 @@ import { Badge } from "@/components/ui/badge";
 import PapersTab from "@/components/admin/papers-tab";
 import ResearchTab from "@/components/admin/research-tab";
 import PyqTab from "@/components/admin/pyq-tab";
-import { Users, FileText, ClipboardList, Bot, CreditCard, ShieldAlert, FileSearch, Globe, HelpCircle, ScrollText } from "lucide-react";
+import ExamsTab from "@/components/admin/exams-tab";
+import { Users, FileText, ClipboardList, Bot, CreditCard, ShieldAlert, FileSearch, Globe, HelpCircle, ScrollText, GraduationCap } from "lucide-react";
 
-type Tab = "overview" | "papers" | "research" | "pyqs" | "students" | "jobs" | "ai" | "billing" | "activity";
+type Tab = "overview" | "exams" | "papers" | "research" | "pyqs" | "students" | "jobs" | "ai" | "billing" | "activity";
 
 export default function AdminPage() {
   const router = useRouter();
@@ -38,7 +39,7 @@ export default function AdminPage() {
 
   async function load(t: Tab) {
     setTab(t);
-    if (t === "papers" || t === "research" || t === "pyqs") return; // self-loading tabs
+    if (t === "papers" || t === "research" || t === "pyqs" || t === "exams") return; // self-loading tabs
     try {
       if (t === "overview") {
         const [dash, ov] = await Promise.all([
@@ -68,6 +69,7 @@ export default function AdminPage() {
 
   const tabs: { k: Tab; l: string; icon: any }[] = [
     { k: "overview", l: "Overview", icon: ClipboardList },
+    { k: "exams", l: "Live Exams", icon: GraduationCap },
     { k: "papers", l: "Paper Review", icon: FileSearch },
     { k: "research", l: "Research", icon: Globe },
     { k: "pyqs", l: "PYQ Bank", icon: HelpCircle },
@@ -95,6 +97,7 @@ export default function AdminPage() {
       <div className="mt-6">
         {data.error && <p className="rounded-lg bg-red-50 p-4 text-sm text-red-600">{data.error} — is the API backend running?</p>}
 
+        {tab === "exams" && <ExamsTab />}
         {tab === "papers" && <PapersTab />}
         {tab === "research" && <ResearchTab />}
         {tab === "pyqs" && <PyqTab />}
