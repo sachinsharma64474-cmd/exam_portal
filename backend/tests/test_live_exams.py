@@ -141,3 +141,27 @@ def test_timer_endpoints_require_super_admin():
     for name in ["adjust_attempt_time", "adjust_exam_window"]:
         src = inspect.getsource(getattr(live_exams, name))
         assert "_require_super_admin" in src, f"{name} missing admin check"
+
+
+# ---------------------------------------------------------------------------
+# Phase 8 — admin ops endpoints: admin-only wiring
+# ---------------------------------------------------------------------------
+
+
+def test_admin_ops_endpoints_exist_and_require_admin():
+    import inspect
+    from fastapi import Depends
+    from app.routers import admin_ops
+
+    expected = [
+        "list_batches", "create_batch", "update_batch", "delete_batch",
+        "assign_students", "monitor_exam", "list_students",
+        "student_overview", "export_students", "export_exam_results",
+    ]
+    for name in expected:
+        fn = getattr(admin_ops, name, None)
+        assert fn is not None, f"missing endpoint {name}"
+        from fastapi.params import Depends as DependsParam
+        deps = [p.default.dependency for p in inspect.signature(fn).parameters.values()
+                if isinstance(p.default, DependsParam)]
+        assert admin_ops._admin in deps, f"{name} missing admin dependency"
