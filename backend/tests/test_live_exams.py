@@ -105,3 +105,39 @@ def test_status_live_active():
          "live_started_at": _iso(NOW - timedelta(minutes=5)),
          "duration_minutes": 60}
     assert _exam_status(t) == "live"
+
+
+# ---------------------------------------------------------------------------
+# Unauthorized access — auth dependency must reject missing/invalid tokens
+# ---------------------------------------------------------------------------
+
+
+def test_get_user_id_rejects_missing_and_invalid_token():
+    import pytest
+    from fastapi import HTTPException
+    from app.deps import get_user_id
+
+    # No bearer token -> 401
+    with pytest.raises(HTTPException) as e:
+        get_user_id("")
+    assert e.value.status_code == 401
+
+    with pytest.raises(HTTPException) as e:
+        get_user_id("Basic abc")
+    assert e.value.status_code == 401
+
+    # Garbage bearer token -> 401 (Supabase verify fails or is unconfigured)
+    with pytest.raises(HTTPException) as e:
+        get_user_id("Bearer garbage-token")
+    assert e.value.status_code == 401
+
+
+def test_timer_endpoints_require_super_admin():
+    """Timer endpoints must call _require_super_admin (role='admin' only,
+    content_manager blocked) before mutating deadlines."""
+    import inspect
+    from app.routers import live_exams
+
+    for name in ["adjust_attempt_time", "adjust_exam_window"]:
+        src = inspect.getsource(getattr(live_exams, name))
+        assert "_require_super_admin" in src, f"{name} missing admin check"

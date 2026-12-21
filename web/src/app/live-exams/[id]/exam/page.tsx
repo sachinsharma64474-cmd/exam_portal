@@ -8,10 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { paletteState, PALETTE_STYLE, PALETTE_LEGEND } from "@/lib/palette";
+import type { PaletteAnswer } from "@/lib/palette";
 import { Flag, ChevronLeft, ChevronRight, Clock, CheckCircle2, AlertTriangle } from "lucide-react";
 
 type Q = { id: string; question_text: string; options: string[]; marks: number; order_index: number; section?: string | null };
-type Answer = { selected_option: number | null; flagged: boolean; time_spent_seconds: number };
+type Answer = PaletteAnswer & { time_spent_seconds: number };
 
 export default function LiveExamRunner() {
   const { id } = useParams<{ id: string }>();
@@ -72,7 +74,11 @@ export default function LiveExamRunner() {
           ? Math.max(0, Math.floor((Date.now() - new Date(detail.my_attempt.started_at).getTime()) / 1000))
           : 0;
         setTimeLeft(Math.max(0, (detail.exam.duration_minutes || 60) * 60 - elapsed));
-        startRef.current = Date.now();
+        // Base per-question time on the ATTEMPT start (server timestamp),
+        // not page load — correct on resume/refresh.
+        startRef.current = detail.my_attempt?.started_at
+          ? new Date(detail.my_attempt.started_at).getTime()
+          : Date.now();
         setPhase("running");
       } catch (e: any) { setError(e.message); setPhase("done"); }
     })();
@@ -86,7 +92,8 @@ export default function LiveExamRunner() {
   }, [phase]);
 
   useEffect(() => {
-    if (phase === "running" && timeLeft <= 0) goReview();
+    // Authoritative deadline reached -> auto-submit (server enforces anyway).
+    if (phase === "running" && timeLeft <= 0) submit();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeLeft, phase]);
 
@@ -109,14 +116,25 @@ export default function LiveExamRunner() {
   const flaggedCount = Object.values(answers).filter((a) => a.flagged).length;
 
   function goTo(i: number) {
-    setCurrent(i);
+    setCurrent(Math.max(0, Math.min(questions.length - 1, i)));
     setVisited((s) => new Set(s).add(i));
+    saveProgress(); // persist on every navigation — refresh/reconnect safe
   }
   function setAnswer(qid: string, opt: number | null) {
     setAnswers((prev) => ({ ...prev, [qid]: { ...prev[qid], selected_option: opt } }));
   }
   function toggleFlag(qid: string) {
     setAnswers((prev) => ({ ...prev, [qid]: { ...prev[qid], flagged: !prev[qid].flagged } }));
+  }
+  function clearResponse() {
+    if (!q) return;
+    setAnswer(q.id, null);
+  }
+  // Government-style: flag current question and move to next
+  function markForReviewAndNext() {
+    if (!q) return;
+    toggleFlag(q.id);
+    goTo(current + 1);
   }
 
   async function saveProgress() {
@@ -178,11 +196,12 @@ export default function LiveExamRunner() {
         <Card><CardContent className="p-6">
           <h1 className="text-xl font-bold text-navy-900">Review & Submit</h1>
           <p className="mt-1 text-sm text-slate-500">Submit karne ke baad answers change nahi ho sakte. Ek baar check kar lo.</p>
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          <div className="mt-4 grid gap-3 sm:grid-cols-4">
             {[
               { label: "Answered", value: answeredCount, cls: "text-green-600" },
-              { label: "Flagged for review", value: flaggedCount, cls: "text-amber-600" },
-              { label: "Not attempted", value: questions.length - answeredCount, cls: "text-red-600" },
+              { label: "Answered & Marked", value: Object.values(answers).filter((a) => a.selected_option !== null && a.flagged).length, cls: "text-green-700" },
+              { label: "Marked for Review", value: Object.values(answers).filter((a) => a.flagged && a.selected_option === null).length, cls: "text-purple-600" },
+              { label: "Not Attempted", value: questions.length - answeredCount, cls: "text-red-600" },
             ].map((s) => (
               <div key={s.label} className="rounded-xl bg-slate-50 p-4 text-center">
                 <p className={cn("text-2xl font-bold", s.cls)}>{s.value}</p>
@@ -227,15 +246,19 @@ export default function LiveExamRunner() {
         </div>
       </div>
 
-      {/* Section tabs */}
+      {/* Section tabs — click to jump to that section */}
       {sections.length > 1 && (
         <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
           {sections.map((s) => {
             const done = s.qs.filter((qq) => answers[qq.id]?.selected_option !== null).length;
+            const firstIdx = questions.indexOf(s.qs[0]);
+            const active = questions[current]?.section === s.name || (!questions[current]?.section && s.name === "General");
             return (
-              <Badge key={s.name} className="whitespace-nowrap border border-slate-200 px-3 py-1.5">
+              <button key={s.name} onClick={() => goTo(firstIdx)}
+                className={cn("whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition",
+                  active ? "border-brand bg-brand/10 text-brand" : "border-slate-200 bg-white text-slate-600 hover:border-brand/40")}>
                 {s.name} ({done}/{s.qs.length})
-              </Badge>
+              </button>
             );
           })}
         </div>
@@ -269,15 +292,21 @@ export default function LiveExamRunner() {
                 );
               })}
             </div>
-            <div className="mt-6 flex items-center justify-between">
-              <Button variant="outline" onClick={() => goTo(Math.max(0, current - 1))} disabled={current === 0}>
-                <ChevronLeft className="h-4 w-4" /> Prev
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
+              <Button variant="outline" onClick={() => goTo(current - 1)} disabled={current === 0}>
+                <ChevronLeft className="h-4 w-4" /> Previous
               </Button>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={clearResponse} disabled={answers[q.id]?.selected_option == null && !answers[q.id]?.flagged}>
+                  Clear Response
+                </Button>
+                <Button variant="outline" onClick={markForReviewAndNext} className="border-purple-300 text-purple-700 hover:bg-purple-50">
+                  Mark for Review &amp; Next
+                </Button>
                 {current < questions.length - 1 ? (
-                  <Button onClick={() => goTo(current + 1)}>Save & Next <ChevronRight className="h-4 w-4" /></Button>
+                  <Button onClick={() => goTo(current + 1)}>Save &amp; Next <ChevronRight className="h-4 w-4" /></Button>
                 ) : (
-                  <Button onClick={goReview} className="bg-green-600 hover:bg-green-700">Review & Submit</Button>
+                  <Button onClick={goReview} className="bg-green-600 hover:bg-green-700">Review &amp; Submit</Button>
                 )}
               </div>
             </div>
@@ -294,15 +323,12 @@ export default function LiveExamRunner() {
                 <div className="grid grid-cols-6 gap-1">
                   {s.qs.map((qq) => {
                     const gi = questions.indexOf(qq);
-                    const a = answers[qq.id];
+                    const st = paletteState(answers[qq.id], visited.has(gi));
                     return (
-                      <button key={qq.id} onClick={() => goTo(gi)}
-                        className={cn("flex h-7 w-7 items-center justify-center rounded text-[10px] font-semibold transition",
-                          gi === current && "ring-2 ring-brand",
-                          a?.selected_option !== null ? "bg-brand text-white"
-                            : visited.has(gi) ? "bg-slate-200 text-slate-700"
-                            : "bg-slate-100 text-slate-400",
-                          a?.flagged && "outline outline-1 outline-amber-400"
+                      <button key={qq.id} onClick={() => goTo(gi)} title={PALETTE_LEGEND.find(l => l.state === st)?.label}
+                        className={cn("flex h-8 w-8 items-center justify-center rounded text-[11px] font-semibold transition",
+                          gi === current && "ring-2 ring-offset-1 ring-brand",
+                          PALETTE_STYLE[st]
                         )}>
                         {qIndexInSection.get(qq.id)}
                       </button>
@@ -312,10 +338,12 @@ export default function LiveExamRunner() {
               </div>
             ))}
             <div className="mt-3 space-y-1 border-t border-slate-100 pt-2 text-[10px] text-slate-500">
-              <p className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-brand" /> Answered</p>
-              <p className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-slate-200" /> Visited</p>
-              <p className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded bg-slate-100" /> Not Visited</p>
-              <p className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded outline outline-1 outline-amber-400" /> Flagged</p>
+              {PALETTE_LEGEND.map((l) => (
+                <p key={l.state} className="flex items-center gap-1.5">
+                  <span className={cn("flex h-3.5 w-3.5 items-center justify-center rounded text-[8px] font-bold", PALETTE_STYLE[l.state])}>•</span>
+                  {l.label}
+                </p>
+              ))}
             </div>
           </CardContent>
         </Card>

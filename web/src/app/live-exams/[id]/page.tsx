@@ -23,6 +23,7 @@ export default function AdmitCardPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [declared, setDeclared] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -88,13 +89,35 @@ export default function AdmitCardPage() {
             </div>
           )}
 
+          {/* Candidate declaration — mandatory before exam start */}
+          {!my_attempt?.submitted_at && window_open && (
+            <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <input
+                type="checkbox"
+                checked={declared}
+                onChange={(e) => setDeclared(e.target.checked)}
+                className="mt-1 h-4 w-4 accent-brand"
+              />
+              <span className="text-sm text-slate-700">
+                <span className="font-semibold text-navy-900">Candidate Declaration:</span>{" "}
+                Maine instructions dhyan se padhe hain. Main janta/jaanti hoon ki exam ke dauran
+                koi bhi unfair means use karna, copy karna, ya doosre se help lena strictly mana hai.
+                Aisi galti par meri entry reject ho sakti hai.
+              </span>
+            </label>
+          )}
+
           <div className="mt-5 flex flex-wrap items-center gap-3">
             {my_attempt?.submitted_at ? (
               <p className="text-sm font-medium text-green-700">✓ Exam submitted{e.results_declared_at ? " — result declared" : " — result pending declaration"}</p>
             ) : window_open ? (
-              <Link href={`/live-exams/${id}/exam`}>
-                <Button className="bg-green-600 hover:bg-green-700"><FileBadge className="mr-1 h-4 w-4" /> {my_attempt ? "Resume Exam" : "Start Exam Now"}</Button>
-              </Link>
+              declared ? (
+                <Link href={`/live-exams/${id}/exam`}>
+                  <Button className="bg-green-600 hover:bg-green-700"><FileBadge className="mr-1 h-4 w-4" /> {my_attempt ? "Resume Exam" : "Start Exam Now"}</Button>
+                </Link>
+              ) : (
+                <p className="text-sm font-medium text-amber-700">⚠ Upar declaration checkbox tick karke hi exam start hoga.</p>
+              )
             ) : e.status === "upcoming" ? (
               <p className="text-sm text-slate-500">Exam window open hone pe yahan se start kar sakte ho.</p>
             ) : (
