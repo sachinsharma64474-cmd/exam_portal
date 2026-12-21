@@ -12,6 +12,7 @@ const links = [
   { href: "/study-material", label: "Study Material" },
   { href: "/mock-tests", label: "Mock Tests" },
   { href: "/live-exams", label: "Live Exams" },
+  { href: "/performance", label: "My Performance" },
   { href: "/pyq", label: "Previous Papers" },
   { href: "/current-affairs", label: "Current Affairs" },
   { href: "/ai-assistant", label: "AI Study Assistant" },

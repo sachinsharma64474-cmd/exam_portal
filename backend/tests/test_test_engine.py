@@ -59,3 +59,12 @@ def test_answer_validation_bounds():
 def test_submit_payload_capped():
     with pytest.raises(ValidationError):
         SubmitIn(answers=[AnswerIn(question_id="q")] * 501)
+
+
+def test_attempt_deadline_includes_admin_adjustment():
+    from app.routers.tests import _attempt_deadline
+    base = _att(NOW)
+    dl = _attempt_deadline({**base, "time_adjustment_seconds": 600}, TEST)
+    assert abs((dl - (NOW + timedelta(minutes=60, seconds=600))).total_seconds()) < 5
+    dl2 = _attempt_deadline({**base, "time_adjustment_seconds": -300}, TEST)
+    assert abs((dl2 - (NOW + timedelta(minutes=60, seconds=-300))).total_seconds()) < 5

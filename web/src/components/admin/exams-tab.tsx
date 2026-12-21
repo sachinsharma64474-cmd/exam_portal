@@ -6,7 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Play, Square, Trophy, Plus, Trash2, Users, HelpCircle } from "lucide-react";
+import { Play, Square, Trophy, Plus, Users, Timer, Clock } from "lucide-react";
 
 const STATUS_STYLE: Record<string, string> = {
   upcoming: "bg-slate-100 text-slate-600",
@@ -22,6 +22,9 @@ export default function ExamsTab() {
   const [showForm, setShowForm] = useState(false);
   const [attemptsFor, setAttemptsFor] = useState<string | null>(null);
   const [attempts, setAttempts] = useState<any[]>([]);
+  const [timersFor, setTimersFor] = useState<string | null>(null);
+  const [timers, setTimers] = useState<any[]>([]);
+  const [winAdj, setWinAdj] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState("");
 
   // create form
@@ -81,6 +84,34 @@ export default function ExamsTab() {
     setAttemptsFor(id);
     const d = await apiFetch<any>(`/api/admin/exams/${id}/attempts`);
     setAttempts(d.attempts || []);
+  }
+
+  async function showTimers(id: string) {
+    setTimersFor(id);
+    try {
+      const d = await apiFetch<any>(`/api/admin/exams/${id}/timers`);
+      setTimers(d.attempts || []);
+    } catch (e: any) { setError(e.message); }
+  }
+
+  async function adjustTime(testId: string, attId: string, minutes: number) {
+    const reason = window.prompt("Reason for time adjustment (audit log):") || "compensatory_time";
+    if (minutes === 0) return;
+    await act(() => apiFetch(`/api/admin/exams/${testId}/attempts/${attId}/time`, {
+      method: "POST",
+      body: JSON.stringify({ adjustment_seconds: minutes * 60, reason }),
+    }), `Time ${minutes > 0 ? "extended" : "reduced"} by ${Math.abs(minutes)} min.`);
+    if (timersFor === testId) showTimers(testId);
+  }
+
+  async function adjustWindow(e: any) {
+    const mins = Number(winAdj[e.id] || 0);
+    if (!mins) return;
+    const reason = window.prompt("Reason for window change (audit log):") || "exam_window_adjust";
+    await act(() => apiFetch(`/api/admin/exams/${e.id}/extend-window`, {
+      method: "POST",
+      body: JSON.stringify({ extend_seconds: mins * 60, reason }),
+    }), `Window ${mins > 0 ? "extended" : "shortened"} by ${Math.abs(mins)} min for everyone.`);
   }
 
   const inputCls = "w-full rounded-lg border border-slate-200 px-3 py-2 text-sm";
@@ -160,13 +191,52 @@ export default function ExamsTab() {
                     <Trophy className="mr-1 h-3.5 w-3.5" /> Declare Results
                   </Button>
                 )}
-                <Button size="sm" variant="ghost" onClick={() => showAttempts(e.id)}><Users className="h-3.5 w-3.5" /></Button>
+                <Button size="sm" variant="ghost" onClick={() => showAttempts(e.id)} title="Attempts"><Users className="h-3.5 w-3.5" /></Button>
+                <Button size="sm" variant="ghost" onClick={() => timersFor === e.id ? setTimersFor(null) : showTimers(e.id)} title="Timer control"><Timer className="h-3.5 w-3.5" /></Button>
+                <span className="flex items-center gap-1">
+                  <input className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-xs" type="number" placeholder="±min" value={winAdj[e.id] || ""} onChange={(ev) => setWinAdj({ ...winAdj, [e.id]: ev.target.value })} />
+                  <Button size="sm" variant="outline" onClick={() => adjustWindow(e)}>Window</Button>
+                </span>
               </div>
             </div>
           </CardContent>
         </Card>
       ))}
       {!exams.length && !error && <p className="text-sm text-slate-400">No exams yet — create your first government-style exam.</p>}
+
+      {timersFor && (
+        <Card><CardContent className="p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <h4 className="text-sm font-bold text-navy-900">Timer Control — deadlines & remaining time</h4>
+            <Button size="sm" variant="ghost" onClick={() => setTimersFor(null)}>Close</Button>
+          </div>
+          <p className="mb-2 text-xs text-slate-500">± minutes per student (compensatory time). Every change is audit-logged. Only role=admin can do this.</p>
+          <div className="max-h-72 overflow-auto">
+            <table className="w-full text-xs">
+              <thead className="text-left text-slate-500"><tr><th className="p-1">Admit Card</th><th className="p-1">Student</th><th className="p-1">State</th><th className="p-1">Remaining</th><th className="p-1">Adj(min)</th><th className="p-1">Actions</th></tr></thead>
+              <tbody>
+                {timers.map((a) => (
+                  <tr key={a.id} className="border-t">
+                    <td className="p-1 font-mono">{a.admit_card_no || "—"}</td>
+                    <td className="p-1">{a.student_name || a.student_email || ""}</td>
+                    <td className="p-1">{a.state}</td>
+                    <td className="p-1">{a.state === "submitted" ? "—" : `${Math.floor(a.remaining_seconds / 60)}m`}</td>
+                    <td className="p-1">{Math.round((a.time_adjustment_seconds || 0) / 60)}</td>
+                    <td className="p-1">
+                      {a.state !== "submitted" && (
+                        <span className="flex gap-1">
+                          <Button size="sm" variant="outline" className="h-6 px-2 text-[10px]" onClick={() => adjustTime(timersFor, a.id, 5)}>+5m</Button>
+                          <Button size="sm" variant="outline" className="h-6 px-2 text-[10px]" onClick={() => adjustTime(timersFor, a.id, -5)}>−5m</Button>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </CardContent></Card>
+      )}
 
       {attemptsFor && (
         <Card><CardContent className="p-4">

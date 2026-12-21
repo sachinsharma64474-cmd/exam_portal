@@ -387,3 +387,167 @@ def start_live_attempt(test_id: str, supabase: Client = Depends(get_supabase),
     if not ins.data:
         raise HTTPException(500, "Could not start exam")
     return {"attempt_id": ins.data[0]["id"], "resumed": False}
+
+
+# ---------------- admin: timer control (Phase 4) ----------------
+
+def _require_super_admin(supabase: Client, user_id: str):
+    """Timer changes are restricted to role='admin' — content_manager cannot
+    alter exam timing unless explicitly given the admin role."""
+    res = supabase.table("user_roles").select("role").eq("user_id", user_id).execute()
+    if not any(r["role"] == "admin" for r in res.data or []):
+        raise HTTPException(403, "Only admins can control exam timers")
+
+
+class TimeAdjustIn(BaseModel):
+    adjustment_seconds: int = Field(description="Positive extends, negative reduces")
+    reason: str | None = Field(default=None, max_length=500)
+
+
+@router.get("/api/admin/exams/{test_id}/timers")
+def exam_timers(test_id: str, supabase: Client = Depends(get_supabase),
+                user_id: str = Depends(get_user_id)):
+    """All attempts with computed deadline + remaining time."""
+    _require_super_admin(supabase, user_id)
+    if not _valid_uuid(test_id):
+        raise HTTPException(404, "Exam not found")
+    test = supabase.table("mock_tests").select(
+        "id,duration_minutes,exam_mode,scheduled_start_at,scheduled_end_at,live_started_at,live_ended_at"
+    ).eq("id", test_id).execute()
+    if not test.data:
+        raise HTTPException(404, "Exam not found")
+    t = test.data[0]
+    rows = supabase.table("test_attempts").select(
+        "id,user_id,admit_card_no,started_at,submitted_at,time_adjustment_seconds"
+    ).eq("test_id", test_id).order("started_at", desc=True).limit(500).execute().data or []
+    uids = list({r["user_id"] for r in rows})
+    profs = {p["id"]: p for p in (supabase.table("profiles").select("id,full_name,email").in_("id", uids).execute().data or [])} if uids else {}
+    from app.routers.tests import _attempt_deadline, _attempt_state
+    now = _now()
+    out = []
+    for r in rows:
+        deadline = _attempt_deadline(r, t)
+        p = profs.get(r["user_id"], {})
+        out.append({
+            **r,
+            "student_name": p.get("full_name"), "student_email": p.get("email"),
+            "deadline": deadline.isoformat(),
+            "remaining_seconds": max(0, int((deadline - now).total_seconds())),
+            "state": "submitted" if r.get("submitted_at") else _attempt_state(r, t),
+        })
+    return {"exam": t, "attempts": out}
+
+
+@router.post("/api/admin/exams/{test_id}/attempts/{attempt_id}/time")
+def adjust_attempt_time(test_id: str, attempt_id: str, payload: TimeAdjustIn,
+                        supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
+    """Extend/reduce ONE student's deadline. Server-side only; fully audited.
+    Moving the deadline into the past is allowed — the existing lazy-expiry
+    logic will auto-score the attempt on next result fetch."""
+    _require_super_admin(supabase, user_id)
+    if not (_valid_uuid(test_id) and _valid_uuid(attempt_id)):
+        raise HTTPException(404, "Not found")
+    if payload.adjustment_seconds == 0:
+        raise HTTPException(400, "Adjustment cannot be zero")
+    if abs(payload.adjustment_seconds) > 86400 * 30:
+        raise HTTPException(400, "Adjustment too large (max 30 days)")
+
+    att = supabase.table("test_attempts").select(
+        "id,test_id,user_id,started_at,submitted_at,time_adjustment_seconds"
+    ).eq("id", attempt_id).eq("test_id", test_id).execute()
+    if not att.data:
+        raise HTTPException(404, "Attempt not found")
+    a = att.data[0]
+    if a.get("submitted_at"):
+        raise HTTPException(400, "Attempt already submitted — time cannot be changed")
+
+    test = supabase.table("mock_tests").select("id,duration_minutes").eq("id", test_id).execute()
+    t = test.data[0]
+    old_adj = int(a.get("time_adjustment_seconds") or 0)
+    new_adj = old_adj + payload.adjustment_seconds
+
+    from app.routers.tests import _attempt_deadline
+    old_deadline = _attempt_deadline(a, t).isoformat()
+
+    upd = supabase.table("test_attempts").update({
+        "time_adjustment_seconds": new_adj,
+    }).eq("id", attempt_id).eq("test_id", test_id).is_("submitted_at", "null").execute()
+    if not upd.data:
+        raise HTTPException(409, "Attempt was submitted concurrently — retry")
+
+    new_deadline = _attempt_deadline({**a, "time_adjustment_seconds": new_adj}, t).isoformat()
+    supabase.table("timer_adjustments").insert({
+        "attempt_id": attempt_id, "test_id": test_id, "admin_id": user_id,
+        "adjustment_seconds": payload.adjustment_seconds, "reason": payload.reason,
+        "old_deadline": old_deadline, "new_deadline": new_deadline,
+    }).execute()
+    return {"attempt_id": attempt_id, "old_deadline": old_deadline,
+            "new_deadline": new_deadline, "adjustment_seconds": payload.adjustment_seconds}
+
+
+class WindowAdjustIn(BaseModel):
+    extend_seconds: int = Field(description="Positive extends window, negative shortens")
+    reason: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/api/admin/exams/{test_id}/extend-window")
+def adjust_exam_window(test_id: str, payload: WindowAdjustIn,
+                       supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
+    """Extend/reduce the WHOLE exam window for everyone:
+    - scheduled: shifts scheduled_end_at
+    - live: shifts live_ended_at
+    - practice: changes duration_minutes (per-attempt length)
+    """
+    _require_super_admin(supabase, user_id)
+    if not _valid_uuid(test_id):
+        raise HTTPException(404, "Exam not found")
+    if payload.extend_seconds == 0:
+        raise HTTPException(400, "Adjustment cannot be zero")
+    if abs(payload.extend_seconds) > 86400 * 30:
+        raise HTTPException(400, "Adjustment too large (max 30 days)")
+
+    res = supabase.table("mock_tests").select(
+        "id,exam_mode,duration_minutes,scheduled_end_at,live_ended_at"
+    ).eq("id", test_id).execute()
+    if not res.data:
+        raise HTTPException(404, "Exam not found")
+    t = res.data[0]
+    mode = _exam_mode(t)
+    now = _now()
+    updates = {}
+    old_value = None
+
+    try:
+        if mode == "scheduled" and t.get("scheduled_end_at"):
+            old = _parse_ts(t["scheduled_end_at"])
+            new = old + timedelta(seconds=payload.extend_seconds)
+            if new <= _parse_ts(t.get("scheduled_start_at") or now.isoformat()):
+                raise HTTPException(400, "New end time is before the start time")
+            updates["scheduled_end_at"] = new.isoformat()
+            old_value = old.isoformat()
+        elif mode == "live" and t.get("live_ended_at"):
+            old = _parse_ts(t["live_ended_at"])
+            new = old + timedelta(seconds=payload.extend_seconds)
+            updates["live_ended_at"] = new.isoformat()
+            old_value = old.isoformat()
+        elif mode == "practice":
+            old_min = int(t.get("duration_minutes") or 60)
+            new_min = max(5, old_min + payload.extend_seconds // 60)
+            updates["duration_minutes"] = new_min
+            old_value = old_min
+        else:
+            raise HTTPException(400, f"Cannot adjust window for exam_mode='{mode}' in its current state")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(400, "Invalid stored timestamps")
+
+    upd = supabase.table("mock_tests").update(updates).eq("id", test_id).execute()
+    if not upd.data:
+        raise HTTPException(404, "Exam not found")
+    supabase.table("timer_adjustments").insert({
+        "attempt_id": None, "test_id": test_id, "admin_id": user_id,
+        "adjustment_seconds": payload.extend_seconds, "reason": payload.reason or "exam_window_adjust",
+        "old_deadline": old_value, "new_deadline": next(iter(updates.values())),
+    }).execute()
+    return {"test_id": test_id, "updates": updates}

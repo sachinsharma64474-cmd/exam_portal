@@ -57,10 +57,12 @@ def _require_premium_access(supabase: Client, test: dict, user_id: str):
 
 
 def _attempt_deadline(att: dict, test: dict) -> datetime:
-    """Server-side expiry = started_at + configured duration (+ grace for submit)."""
+    """Server-side expiry = started_at + configured duration + admin time
+    adjustment (+ grace for submit). Browser clocks are never trusted."""
     started = _parse_ts(att["started_at"])
     duration = int(test.get("duration_minutes") or 60)
-    return started + timedelta(minutes=max(duration, 1))
+    adjustment = int(att.get("time_adjustment_seconds") or 0)
+    return started + timedelta(minutes=max(duration, 1), seconds=adjustment)
 
 
 def _attempt_state(att: dict, test: dict) -> str:
@@ -114,7 +116,7 @@ def _get_attempt(supabase: Client, attempt_id: str, user_id: str):
     if not _valid_uuid(attempt_id):
         raise HTTPException(404, "Attempt not found")
     res = supabase.table("test_attempts").select(
-        "id,user_id,test_id,started_at,submitted_at,score,total_marks,accuracy,time_taken_seconds"
+        "id,user_id,test_id,started_at,submitted_at,score,total_marks,accuracy,time_taken_seconds,time_adjustment_seconds"
     ).eq("id", attempt_id).eq("user_id", user_id).execute()
     if not res.data:
         raise HTTPException(404, "Attempt not found")
