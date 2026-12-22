@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/", "/login", "/register", "/pricing"];
+const PUBLIC_PATHS = ["/", "/login", "/register", "/pricing", "/reset-password"];
 const DEMO_COOKIE = "ep_demo_auth";
 
 export async function middleware(request: NextRequest) {

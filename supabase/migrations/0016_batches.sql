@@ -1,6 +1,7 @@
--- 0014_batches.sql — Batch management for admin dashboard (Phase 8)
+-- 0016_batches.sql — Batch management for admin dashboard (Phase 8)
 --
--- Additive only. Apply AFTER 0013. Does NOT touch migrations 0008–0013.
+-- Additive only. Apply AFTER 0015. Does NOT touch migrations 0008–0015.
+-- (Renumbered from 0014 to keep ordering after 0015_service_role_grants.)
 
 create table if not exists public.batches (
   id uuid primary key default gen_random_uuid(),
