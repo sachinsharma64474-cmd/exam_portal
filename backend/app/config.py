@@ -7,6 +7,15 @@ class Settings(BaseSettings):
     supabase_service_role_key: str = ""
     supabase_anon_key: str = ""
     supabase_db_password: str = ""  # used only for direct-DB migration scripts
+    # Direct PostgreSQL connection (Supabase pooler). Optional — the app works
+    # without it via PostgREST; this is for scripts/migrations needing SQL.
+    database_url: str = ""  # full DSN wins if set, e.g. postgresql://user:pass@host:6543/postgres
+    pg_host: str = ""
+    pg_port: int = 6543
+    pg_user: str = ""
+    pg_password: str = ""
+    pg_database: str = "postgres"
+    pg_sslmode: str = "require"
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
     embedding_model: str = "text-embedding-3-small"

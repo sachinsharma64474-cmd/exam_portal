@@ -165,3 +165,60 @@ def test_admin_ops_endpoints_exist_and_require_admin():
         deps = [p.default.dependency for p in inspect.signature(fn).parameters.values()
                 if isinstance(p.default, DependsParam)]
         assert admin_ops._admin in deps, f"{name} missing admin dependency"
+
+
+# ---------------------------------------------------------------------------
+# Phase 8 hardening — _admin must reject content_manager and students
+# ---------------------------------------------------------------------------
+
+
+class _FakeTable:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def select(self, *a, **k):
+        return self
+
+    def eq(self, *a, **k):
+        return self
+
+    def execute(self):
+        class R:
+            pass
+        r = R()
+        r.data = self._rows
+        return r
+
+
+class _FakeSupabase:
+    def __init__(self, roles):
+        self._roles = roles
+
+    def table(self, name):
+        assert name == "user_roles"
+        return _FakeTable([{"role": r} for r in self._roles])
+
+
+def test_admin_ops_admin_role_accepted():
+    from fastapi import HTTPException
+    from app.routers import admin_ops
+    uid = admin_ops._admin(supabase=_FakeSupabase(["admin"]), user_id="u1")
+    assert uid == "u1"
+
+
+def test_admin_ops_content_manager_rejected():
+    import pytest
+    from fastapi import HTTPException
+    from app.routers import admin_ops
+    with pytest.raises(HTTPException) as ei:
+        admin_ops._admin(supabase=_FakeSupabase(["content_manager"]), user_id="u2")
+    assert ei.value.status_code == 403
+
+
+def test_admin_ops_student_rejected():
+    import pytest
+    from fastapi import HTTPException
+    from app.routers import admin_ops
+    with pytest.raises(HTTPException) as ei:
+        admin_ops._admin(supabase=_FakeSupabase([]), user_id="u3")
+    assert ei.value.status_code == 403

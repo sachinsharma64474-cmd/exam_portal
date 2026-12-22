@@ -14,14 +14,20 @@ from pydantic import BaseModel
 from supabase import Client
 
 from app.deps import get_supabase, get_user_id
-from app.routers.admin import require_admin
 
 router = APIRouter(tags=["admin-ops"])
 
 
 def _admin(supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
-    """Admin-only dependency — content_manager and students are rejected."""
-    require_admin(supabase, user_id)
+    """Admin-only dependency — content_manager and students are rejected.
+
+    These endpoints expose student PII (exports, monitoring, batches), so
+    they require role='admin' specifically — NOT the broader admin/
+    content_manager check used by content-management endpoints.
+    """
+    res = supabase.table("user_roles").select("role").eq("user_id", user_id).execute()
+    if not any(r["role"] == "admin" for r in res.data or []):
+        raise HTTPException(403, "Admin access required")
     return user_id
 
 
