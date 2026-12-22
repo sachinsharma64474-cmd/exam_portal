@@ -11,9 +11,10 @@ import ResearchTab from "@/components/admin/research-tab";
 import PyqTab from "@/components/admin/pyq-tab";
 import ExamsTab from "@/components/admin/exams-tab";
 import AiReviewTab from "@/components/admin/ai-review-tab";
+import OpsTab from "@/components/admin/ops-tab";
 import { Users, FileText, ClipboardList, Bot, CreditCard, ShieldAlert, FileSearch, Globe, HelpCircle, ScrollText, GraduationCap } from "lucide-react";
 
-type Tab = "overview" | "exams" | "aireview" | "papers" | "research" | "pyqs" | "students" | "jobs" | "ai" | "billing" | "activity";
+type Tab = "overview" | "exams" | "aireview" | "operations" | "papers" | "research" | "pyqs" | "students" | "jobs" | "ai" | "billing" | "activity";
 
 export default function AdminPage() {
   const router = useRouter();
@@ -72,6 +73,7 @@ export default function AdminPage() {
     { k: "overview", l: "Overview", icon: ClipboardList },
     { k: "exams", l: "Live Exams", icon: GraduationCap },
     { k: "aireview", l: "AI Review", icon: Bot },
+    { k: "operations", l: "Operations", icon: Users },
     { k: "papers", l: "Paper Review", icon: FileSearch },
     { k: "research", l: "Research", icon: Globe },
     { k: "pyqs", l: "PYQ Bank", icon: HelpCircle },
@@ -101,6 +103,7 @@ export default function AdminPage() {
 
         {tab === "exams" && <ExamsTab />}
         {tab === "aireview" && <AiReviewTab />}
+        {tab === "operations" && <OpsTab />}
         {tab === "papers" && <PapersTab />}
         {tab === "research" && <ResearchTab />}
         {tab === "pyqs" && <PyqTab />}
