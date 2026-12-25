@@ -594,10 +594,10 @@ def regenerate_chapter_notes(
     ch = {"data": ch_rows[0]}
 
     check_ai_quota(supabase, user_id)
-    if get_membership(supabase, user_id) != "premium":
-        raise HTTPException(403, "Smart Notes generation requires Premium membership")
-    if not ai_service.embeddings_available():
-        raise HTTPException(503, "OPENAI_API_KEY not configured on server")
+    if get_membership(supabase, user_id).lower() not in notes_gen_router._allowed_memberships():
+        raise HTTPException(403, "Smart Notes generation requires an eligible membership plan")
+    if not ai_service.chat_available():
+        raise HTTPException(503, "No AI provider configured on server")
 
     default_outputs = ["short", "detailed", "topics", "revision", "onepager", "flashcards", "mcq"]
     requested = payload.outputs if payload.outputs is not None else default_outputs

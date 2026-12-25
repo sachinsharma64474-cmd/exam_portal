@@ -2,7 +2,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.routers import documents, ai, chat, tests, content, payments, pyq, admin, books, notes_gen, papers, review, live_exams, performance, predictor, admin_ops
+from app.routers import documents, ai, chat, tests, content, payments, pyq, admin, books, notes_gen, papers, review, live_exams, performance, predictor, admin_ops, pyq_analyzer
 from app.config import get_settings
 
 
@@ -54,6 +54,7 @@ app.include_router(live_exams.router)
 app.include_router(performance.router)
 app.include_router(predictor.router)
 app.include_router(admin_ops.router)
+app.include_router(pyq_analyzer.router)
 
 
 @app.get("/api/health")

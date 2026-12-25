@@ -49,8 +49,8 @@ class ChatRequest(BaseModel):
 def chat(req: ChatRequest, supabase: Client = Depends(get_supabase),
          user_id: str = Depends(rate_limit_user("chat", 120, 3600))):
     check_ai_quota(supabase, user_id)
-    if not ai_service.embeddings_available():
-        raise HTTPException(503, "OPENAI_API_KEY not configured on server")
+    if not ai_service.chat_available():
+        raise HTTPException(503, "No AI provider configured on server")
 
     # Resolve/create session
     if req.session_id:
@@ -148,8 +148,8 @@ class PlanRequest(BaseModel):
 @router.post("/plan")
 def study_plan(req: PlanRequest, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
     check_ai_quota(supabase, user_id)
-    if not ai_service.embeddings_available():
-        raise HTTPException(503, "OPENAI_API_KEY not configured on server")
+    if not ai_service.chat_available():
+        raise HTTPException(503, "No AI provider configured on server")
     days = {"7": 7, "30": 30, "60": 60}.get(req.plan_type, 30)
     prompt = (
         f"Create a {days}-day study plan for {req.exam_name} exam"
@@ -179,8 +179,8 @@ class PracticeRequest(BaseModel):
 @router.post("/practice-question")
 def practice_question(req: PracticeRequest, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
     check_ai_quota(supabase, user_id)
-    if not ai_service.embeddings_available():
-        raise HTTPException(503, "OPENAI_API_KEY not configured on server")
+    if not ai_service.chat_available():
+        raise HTTPException(503, "No AI provider configured on server")
     scope = f"subject '{req.subject}'" if req.subject else "general government exam syllabus (MP Patwari/MPPSC)"
     prompt = (
         f"Generate ONE {req.difficulty} difficulty MCQ for {scope}. "

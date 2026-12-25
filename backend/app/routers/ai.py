@@ -46,10 +46,10 @@ def _get_doc_text(supabase: Client, doc_id: str, user_id: str, max_chars: int = 
     return INJECTION_GUARD + "\n".join(out)
 
 
-def _log_usage(supabase, user_id, feature, doc_id=None):
+def _log_usage(supabase, user_id, feature, doc_id=None, model=None):
     try:
         supabase.table("ai_usage_logs").insert({
-            "user_id": user_id, "feature": feature, "model": settings.openai_model,
+            "user_id": user_id, "feature": feature, "model": model or settings.openai_model,
             "document_id": doc_id,
         }).execute()
     except Exception:
@@ -64,8 +64,8 @@ class GenRequest(BaseModel):
 @router.post("/notes/short")
 def short_notes(req: GenRequest, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
     check_ai_quota(supabase, user_id)
-    if not ai_service.embeddings_available():
-        raise HTTPException(503, "OPENAI_API_KEY not configured on server")
+    if not ai_service.chat_available():
+        raise HTTPException(503, "No AI provider configured on server")
     text = _get_doc_text(supabase, req.document_id, user_id)
     prompt = (
         f"{_lang_instruction(req.language)} Create SHORT revision notes from this study document. "
@@ -73,7 +73,8 @@ def short_notes(req: GenRequest, supabase: Client = Depends(get_supabase), user_
         "and difficult concepts explained simply. Respond as JSON: "
         '{"title": str, "chapters": [{"heading": str, "summary": str, "bullets": [str], "key_facts": [str]}]}'
     )
-    raw = ai_service.chat_json([{"role": "system", "content": prompt}, {"role": "user", "content": text}])
+    ai_res = ai_service.chat_json_result([{"role": "system", "content": prompt}, {"role": "user", "content": text}])
+    raw = ai_res.text
     try:
         content = json.loads(raw)
     except json.JSONDecodeError:
@@ -83,15 +84,15 @@ def short_notes(req: GenRequest, supabase: Client = Depends(get_supabase), user_
         "note_type": "short", "language": req.language,
         "title": content.get("title", "Short Notes"), "content": content,
     }).execute()
-    _log_usage(supabase, user_id, "short_notes", req.document_id)
+    _log_usage(supabase, user_id, "short_notes", req.document_id, model=ai_res.model)
     return {"id": res.data[0]["id"], "content": content}
 
 
 @router.post("/notes/detailed")
 def detailed_notes(req: GenRequest, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
     check_ai_quota(supabase, user_id)
-    if not ai_service.embeddings_available():
-        raise HTTPException(503, "OPENAI_API_KEY not configured on server")
+    if not ai_service.chat_available():
+        raise HTTPException(503, "No AI provider configured on server")
     text = _get_doc_text(supabase, req.document_id, user_id, max_chars=60_000)
     prompt = (
         f"{_lang_instruction(req.language)} Create DETAILED study notes. Include topic-wise explanations, "
@@ -99,7 +100,8 @@ def detailed_notes(req: GenRequest, supabase: Client = Depends(get_supabase), us
         "Respond as JSON: {\"title\": str, \"sections\": [{\"topic\": str, \"explanation\": str, "
         "\"examples\": [str], \"key_concepts\": [str], \"facts\": [str]}]}"
     )
-    raw = ai_service.chat_json([{"role": "system", "content": prompt}, {"role": "user", "content": text}])
+    ai_res = ai_service.chat_json_result([{"role": "system", "content": prompt}, {"role": "user", "content": text}])
+    raw = ai_res.text
     try:
         content = json.loads(raw)
     except json.JSONDecodeError:
@@ -109,15 +111,15 @@ def detailed_notes(req: GenRequest, supabase: Client = Depends(get_supabase), us
         "note_type": "detailed", "language": req.language,
         "title": content.get("title", "Detailed Notes"), "content": content,
     }).execute()
-    _log_usage(supabase, user_id, "detailed_notes", req.document_id)
+    _log_usage(supabase, user_id, "detailed_notes", req.document_id, model=ai_res.model)
     return {"id": res.data[0]["id"], "content": content}
 
 
 @router.post("/notes/revision")
 def revision_notes(req: GenRequest, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
     check_ai_quota(supabase, user_id)
-    if not ai_service.embeddings_available():
-        raise HTTPException(503, "OPENAI_API_KEY not configured on server")
+    if not ai_service.chat_available():
+        raise HTTPException(503, "No AI provider configured on server")
     text = _get_doc_text(supabase, req.document_id, user_id, max_chars=40_000)
     prompt = (
         f"{_lang_instruction(req.language)} Create RE vision material: one-page revision notes, quick revision "
@@ -125,7 +127,8 @@ def revision_notes(req: GenRequest, supabase: Client = Depends(get_supabase), us
         "Respond as JSON: {\"one_pager\": str, \"dates\": [str], \"formulas\": [str], "
         "\"flashcards\": [{\"front\": str, \"back\": str}]}"
     )
-    raw = ai_service.chat_json([{"role": "system", "content": prompt}, {"role": "user", "content": text}])
+    ai_res = ai_service.chat_json_result([{"role": "system", "content": prompt}, {"role": "user", "content": text}])
+    raw = ai_res.text
     try:
         content = json.loads(raw)
     except json.JSONDecodeError:
@@ -135,15 +138,15 @@ def revision_notes(req: GenRequest, supabase: Client = Depends(get_supabase), us
         "note_type": "revision", "language": req.language,
         "title": "Revision Material", "content": content,
     }).execute()
-    _log_usage(supabase, user_id, "revision_notes", req.document_id)
+    _log_usage(supabase, user_id, "revision_notes", req.document_id, model=ai_res.model)
     return {"id": res.data[0]["id"], "content": content}
 
 
 @router.post("/topic-analysis")
 def topic_analysis(req: GenRequest, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
     check_ai_quota(supabase, user_id)
-    if not ai_service.embeddings_available():
-        raise HTTPException(503, "OPENAI_API_KEY not configured on server")
+    if not ai_service.chat_available():
+        raise HTTPException(503, "No AI provider configured on server")
     text = _get_doc_text(supabase, req.document_id, user_id, max_chars=60_000)
     prompt = (
         f"{_lang_instruction(req.language)} Analyze which topics in this document are most important for "
@@ -153,7 +156,8 @@ def topic_analysis(req: GenRequest, supabase: Client = Depends(get_supabase), us
         "Respond as JSON: {\"topics\": [{\"topic\": str, \"priority\": \"high|medium|low\", "
         "\"reasoning\": str}]}"
     )
-    raw = ai_service.chat_json([{"role": "system", "content": prompt}, {"role": "user", "content": text}])
+    ai_res = ai_service.chat_json_result([{"role": "system", "content": prompt}, {"role": "user", "content": text}])
+    raw = ai_res.text
     try:
         content = json.loads(raw)
     except json.JSONDecodeError:
@@ -165,7 +169,7 @@ def topic_analysis(req: GenRequest, supabase: Client = Depends(get_supabase), us
     } for t in content.get("topics", [])]
     if rows:
         supabase.table("topic_analysis").insert(rows).execute()
-    _log_usage(supabase, user_id, "topic_analysis", req.document_id)
+    _log_usage(supabase, user_id, "topic_analysis", req.document_id, model=ai_res.model)
     return {"topics": content.get("topics", [])}
 
 
@@ -184,8 +188,8 @@ class McqRequest(BaseModel):
 @router.post("/generate-mcqs")
 def generate_mcqs(req: McqRequest, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
     check_ai_quota(supabase, user_id)
-    if not ai_service.embeddings_available():
-        raise HTTPException(503, "OPENAI_API_KEY not configured on server")
+    if not ai_service.chat_available():
+        raise HTTPException(503, "No AI provider configured on server")
     text = _get_doc_text(supabase, req.document_id, user_id, max_chars=50_000)
     diff = f" All questions must be {req.difficulty} difficulty." if req.difficulty else \
         " Include a mix of easy, medium and difficult questions."
@@ -195,7 +199,8 @@ def generate_mcqs(req: McqRequest, supabase: Client = Depends(get_supabase), use
         "Respond as JSON: {\"questions\": [{\"question\": str, \"options\": [str], "
         "\"correct_option\": int, \"explanation\": str, \"difficulty\": str, \"source_page\": int}]}"
     )
-    raw = ai_service.chat_json([{"role": "system", "content": prompt}, {"role": "user", "content": text}])
+    ai_res = ai_service.chat_json_result([{"role": "system", "content": prompt}, {"role": "user", "content": text}])
+    raw = ai_res.text
     try:
         content = json.loads(raw)
     except json.JSONDecodeError:
@@ -213,7 +218,7 @@ def generate_mcqs(req: McqRequest, supabase: Client = Depends(get_supabase), use
     if rows:
         res = supabase.table("generated_questions").insert(rows).execute()
         saved = res.data
-    _log_usage(supabase, user_id, "mcq_generation", req.document_id)
+    _log_usage(supabase, user_id, "mcq_generation", req.document_id, model=ai_res.model)
     return {"questions": saved or rows}
 
 

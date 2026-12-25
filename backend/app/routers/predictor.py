@@ -13,7 +13,7 @@ from supabase import Client
 
 from app.deps import get_supabase, get_user_id, rate_limit_user
 from app.routers.admin import require_admin
-from app.services.ai import chat_json, embeddings_available as _emb
+from app.services.ai import chat_json, chat_available as _emb
 
 router = APIRouter(tags=["predictor"])
 

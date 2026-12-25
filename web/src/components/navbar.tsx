@@ -14,6 +14,7 @@ const links = [
   { href: "/live-exams", label: "Live Exams" },
   { href: "/performance", label: "My Performance" },
   { href: "/pyq", label: "Previous Papers" },
+  { href: "/pyq-analyzer", label: "PYQ Analyzer" },
   { href: "/current-affairs", label: "Current Affairs" },
   { href: "/ai-assistant", label: "AI Study Assistant" },
   { href: "/generate-notes", label: "Generate Notes" },

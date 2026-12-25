@@ -124,8 +124,8 @@ class SimilarRequest(BaseModel):
 def similar_practice(req: SimilarRequest, supabase: Client = Depends(get_supabase), user_id: str = Depends(get_user_id)):
     """Generate practice questions similar to a PYQ (concept-level, not copied)."""
     check_ai_quota(supabase, user_id)
-    if not ai_service.embeddings_available():
-        raise HTTPException(503, "OPENAI_API_KEY not configured on server")
+    if not ai_service.chat_available():
+        raise HTTPException(503, "No AI provider configured on server")
     prompt = (
         f"A student practiced this previous-year question: {req.question_text}\n"
         + (f"Subject: {req.subject}\n" if req.subject else "")

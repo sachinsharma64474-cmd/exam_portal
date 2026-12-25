@@ -19,6 +19,15 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
     embedding_model: str = "text-embedding-3-small"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    # Chat-completion provider chain: primary first, optional fallback.
+    ai_primary_provider: str = "openai"  # "openai" | "gemini"
+    ai_fallback_enabled: bool = True
+    ai_request_timeout: int = 120  # seconds per provider attempt
+    ai_max_retries: int = 2
+    # Comma-separated memberships allowed to use Smart Notes generation.
+    smart_notes_allowed_memberships: str = "premium"
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
     razorpay_webhook_secret: str = ""
